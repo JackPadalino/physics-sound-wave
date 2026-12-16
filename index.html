@@ -19,13 +19,13 @@
   #app canvas { display: block; }
 
   #panel {
-    position: fixed; top: 16px; left: 16px; width: 300px; max-height: calc(100% - 32px); overflow-y: auto;
-    background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px 16px 14px;
+    position: fixed; top: 16px; left: 16px; width: 300px; overflow: hidden; transform-origin: top left;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px 12px;
     backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
     box-shadow: 0 10px 40px rgba(0,0,0,0.35);
   }
 
-  .head { display: flex; align-items: center; justify-content: space-between; margin: 0 0 12px; }
+  .head { display: flex; align-items: center; justify-content: space-between; margin: 0 0 10px; }
   h1 { font-size: 18px; margin: 0; letter-spacing: 0.2px; }
   #collapseBtn {
     width: 28px; height: 28px; border: none; border-radius: 7px; background: #1a2436; color: var(--muted);
@@ -35,14 +35,14 @@
   #panel.collapsed #collapseBtn { transform: rotate(180deg); }
   #panel.collapsed #panelBody { display: none; }
   #clapBtn {
-    width: 100%; padding: 13px 0; font-size: 17px; font-weight: 700; letter-spacing: 0.3px;
+    width: 100%; padding: 10px 0; font-size: 17px; font-weight: 700; letter-spacing: 0.3px;
     color: #1b1203; background: linear-gradient(180deg, #ffc86b, #ff9f2e); border: none; border-radius: 10px;
     cursor: pointer; box-shadow: 0 4px 0 #b8661a, 0 8px 20px rgba(255,159,46,0.25);
     transition: transform 0.06s, box-shadow 0.06s;
   }
   .btnRow { display: grid; grid-template-columns: 1fr 92px; gap: 8px; }
   #pauseBtn {
-    padding: 13px 0; font-size: 15px; font-weight: 700; color: var(--text); background: #2b3850;
+    padding: 10px 0; font-size: 15px; font-weight: 700; color: var(--text); background: #2b3850;
     border: none; border-radius: 10px; cursor: pointer; box-shadow: 0 4px 0 #1a2436;
   }
   #pauseBtn.on { background: var(--accent); color: #1b1203; box-shadow: 0 4px 0 #b8661a; }
@@ -52,10 +52,12 @@
   .listeners .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 7px; vertical-align: -1px; }
   #clapBtn:active { transform: translateY(3px); box-shadow: 0 1px 0 #b8661a, 0 4px 12px rgba(255,159,46,0.25); }
 
-  .section { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
-  .section-title { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin-bottom: 8px; }
+  .section { margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--line); }
+  .trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; }
+  .trio .toggle { flex-direction: column; gap: 5px; padding: 0; font-size: 13px; }
+  .section-title { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin-bottom: 6px; }
 
-  .toggle { display: flex; align-items: center; justify-content: space-between; padding: 5px 0; font-size: 14px; cursor: pointer; user-select: none; }
+  .toggle { display: flex; align-items: center; justify-content: space-between; padding: 4px 0; font-size: 14px; cursor: pointer; user-select: none; }
   .toggle input { display: none; }
   .toggle .sw { position: relative; width: 38px; height: 22px; border-radius: 11px; background: #2b3850; transition: background 0.15s; flex: none; }
   .toggle .sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #cfd8e6; transition: transform 0.15s; }
@@ -68,14 +70,14 @@
   .seg button.on { background: #33466a; color: #fff; }
   .seg.disabled { opacity: 0.4; pointer-events: none; }
 
-  .slider { display: block; font-size: 13px; margin-top: 8px; }
+  .slider { display: block; font-size: 13px; margin-top: 5px; }
   .slider.off { opacity: 0.4; pointer-events: none; }
   .slider .lbl { display: flex; justify-content: space-between; color: var(--text); }
   .slider .lbl span:last-child { color: var(--muted); font-variant-numeric: tabular-nums; }
-  input[type=range] { width: 100%; accent-color: var(--accent); margin: 6px 0 0; }
+  input[type=range] { width: 100%; accent-color: var(--accent); margin: 3px 0 0; }
 
   .legend { font-size: 12.5px; line-height: 1.5; color: var(--muted); }
-  .legend div { display: flex; gap: 8px; align-items: flex-start; margin: 4px 0; }
+  .legend div { display: flex; gap: 8px; align-items: center; margin: 3px 0; }
   .legend i { flex: none; width: 30px; height: 16px; border-radius: 3px; margin-top: 1px; background-color: #0b1220; border: 1px solid var(--line); }
   .legend i.dense { background-image: radial-gradient(#c9d8f0 0.9px, transparent 1.3px); background-size: 3px 3px; }
   .legend i.sparse { background-image: radial-gradient(#c9d8f0 0.9px, transparent 1.3px); background-size: 8px 8px; }
@@ -97,9 +99,11 @@
     <button id="clapBtn">👏 Clap</button>
     <button id="pauseBtn">⏸ Pause</button>
   </div>
-  <label class="toggle" style="margin-top:10px">Loop <input type="checkbox" id="tRepeat"><span class="sw"></span></label>
-  <label class="toggle">Rotate <input type="checkbox" id="tRotate"><span class="sw"></span></label>
-  <label class="toggle">First person <input type="checkbox" id="tFirst"><span class="sw"></span></label>
+  <div class="trio">
+    <label class="toggle">Loop <input type="checkbox" id="tRepeat"><span class="sw"></span></label>
+    <label class="toggle">Rotate <input type="checkbox" id="tRotate"><span class="sw"></span></label>
+    <label class="toggle">First person <input type="checkbox" id="tFirst"><span class="sw"></span></label>
+  </div>
   <div class="section">
     <div class="section-title">Particle view</div>
     <div class="seg" id="modeSeg">
@@ -130,8 +134,8 @@
   </div>
 
   <div class="section legend">
-    <div><i class="dots dense"></i><span><b>Compression</b>: air particles squeezed together (higher pressure)</span></div>
-    <div><i class="dots sparse"></i><span><b>Rarefaction</b>: air particles spread apart (lower pressure)</span></div>
+    <div><i class="dots dense"></i><span><b>Compression</b>: squeezed together</span></div>
+    <div><i class="dots sparse"></i><span><b>Rarefaction</b>: spread apart</span></div>
   </div>
   </div>
 </div>
@@ -220,7 +224,9 @@ scene.add(grid);
 // ---------------------------------------------------------------------------
 const figure = new THREE.Group();
 scene.add(figure);
-const matBody = new THREE.MeshStandardMaterial({ color: 0xf2b632, roughness: 0.45, metalness: 0.05 });
+// a little self-glow (emissive) in each figure's own colour makes them brighter without lighting up the floor
+const FIGURE_GLOW = 0.35;
+const matBody = new THREE.MeshStandardMaterial({ color: 0xf2b632, emissive: 0xf2b632, emissiveIntensity: FIGURE_GLOW, roughness: 0.45, metalness: 0.05 });
 
 const UP = new THREE.Vector3(0, 1, 0);
 const _v = new THREE.Vector3();
@@ -353,7 +359,7 @@ const LISTENERS = [
 ];
 LISTENERS.sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z));   // closest first in the panel
 for (const L of LISTENERS) {
-  const mat = new THREE.MeshStandardMaterial({ color: L.color, roughness: 0.45, metalness: 0.05 });
+  const mat = new THREE.MeshStandardMaterial({ color: L.color, emissive: L.color, emissiveIntensity: FIGURE_GLOW, roughness: 0.45, metalness: 0.05 });
   const copy = figure.clone(true);
   copy.traverse((o) => { if (o.isMesh) o.material = mat; });
   copy.position.set(L.x, 0, L.z);
@@ -674,7 +680,7 @@ renderer.domElement.addEventListener('wheel', (e) => {   // zoom in first person
 }, { passive: false });
 
 const tRotate = $('tRotate');
-controls.autoRotateSpeed = 1.0;   // one full turn per minute
+controls.autoRotateSpeed = -2.0;  // reversed direction, one full turn every 30 seconds
 tRotate.addEventListener('change', () => { controls.autoRotate = tRotate.checked; });
 let paused = false;
 const pauseBtn = $('pauseBtn');
@@ -734,12 +740,23 @@ ui.seg.addEventListener('click', (e) => {
 });
 
 
+// Keep the whole control panel on screen without scrolling: shrink it if the window is too short
+function fitPanel() {
+  const panel = $('panel');
+  panel.style.transform = '';
+  const room = window.innerHeight - 32;
+  const k = Math.min(1, room / panel.offsetHeight);
+  if (k < 1) panel.style.transform = `scale(${k})`;
+}
+new ResizeObserver(fitPanel).observe($('panel'));
+
 function onResize() {
   const W = window.innerWidth, H = window.innerHeight;
   camera.aspect = W / H;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
   shared.uPx.value = renderer.getPixelRatio() * window.innerHeight / 800;
+  fitPanel();
 }
 window.addEventListener('resize', onResize);
 onResize();
