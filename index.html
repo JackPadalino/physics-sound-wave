@@ -99,6 +99,7 @@
   </div>
   <label class="toggle" style="margin-top:10px">Loop <input type="checkbox" id="tRepeat"><span class="sw"></span></label>
   <label class="toggle">Rotate <input type="checkbox" id="tRotate"><span class="sw"></span></label>
+  <label class="toggle">First person <input type="checkbox" id="tFirst"><span class="sw"></span></label>
   <div class="section">
     <div class="section-title">Particle view</div>
     <div class="seg" id="modeSeg">
@@ -258,7 +259,7 @@ function seg(a, b, rA, rB, gap = 0.03) {
 }
 
 // head, neck, chest, waist, pelvis
-ellipsoid(0.088, 0.118, 0.098, 0, 1.70, 0.005);               // egg-shaped head, no face
+const head = ellipsoid(0.088, 0.118, 0.098, 0, 1.70, 0.005);   // egg-shaped head, no face
 seg(V(0, 1.47, 0), V(0, 1.61, 0), 0.038, 0.032, 0.0);          // neck
 const chest = add(segGeo(0.36, 0.115, 0.165));
 chest.position.set(0, 1.31, 0); chest.scale.set(1, 1, 0.62);
@@ -439,6 +440,7 @@ const shared = {
   uSrc: { value: SRC },
   uPx: { value: 1 },
   uBase: { value: new THREE.Color(0xc9d8f0) },
+  uNear: { value: 0 },                           // first person: fade out air right in front of the eyes
   uWedge: { value: 0 },                          // Full 3D: fade out the air between the camera and the figure
   uWedgeHalf: { value: THREE.MathUtils.degToRad(45) }, // fade wedge half-angle (90° wedge)
   uApex: { value: new THREE.Vector3(0, 0, 0) },   // point of the wedge = centre of the figure (on the ground)
@@ -449,7 +451,7 @@ const particleVS = /* glsl */`
   uniform float uTime, uDrift, uC, uLambda, uLen, uW, uAmp, uMaxR, uSize, uPx;
   uniform float uClaps[${MAX_CLAPS}];
   uniform vec3 uSrc;
-  uniform float uWedge, uWedgeHalf;
+  uniform float uWedge, uWedgeHalf, uNear;
   uniform vec3 uApex;
   varying float vFade;
   varying float vBright;
@@ -516,6 +518,7 @@ const particleVS = /* glsl */`
     p += 0.012 * vec3(sin(uDrift * 7.3 + seed * 61.0), sin(uDrift * 6.1 + seed * 23.0), sin(uDrift * 8.9 + seed * 97.0)); // random air motion (always real time)
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
     gl_PointSize = min(uSize * uPx * (10.0 / -mv.z), uSize * uPx * 1.1);  // never bigger than slice dots
+    vFade *= mix(1.0, smoothstep(0.25, 1.0, -mv.z), uNear);   // first person: no dots right in your face
     gl_Position = projectionMatrix * mv;
   }
 `;
@@ -627,6 +630,49 @@ collapseBtn.addEventListener('click', () => {
   collapseBtn.setAttribute('aria-expanded', String(!collapsed));
 });
 // Rotate: slowly orbit the camera around the figure; zoom and tilt still work while it turns
+// First person: see through the clapper's eyes. Same controls: drag to look around,
+// scroll to zoom (narrows the field of view), Rotate turns you slowly on the spot.
+const EYE = new THREE.Vector3(0, 1.70, 0.1);
+const tFirst = $('tFirst');
+let firstPerson = false, saved = null;
+function setFirstPerson(on) {
+  firstPerson = on;
+  if (on) {
+    saved = {
+      pos: camera.position.clone(), target: controls.target.clone(), fov: camera.fov, near: camera.near,
+      minD: controls.minDistance, maxD: controls.maxDistance, minP: controls.minPolarAngle, maxP: controls.maxPolarAngle,
+    };
+    // start looking where the figure faces (toward its hands), slightly downward
+    controls.target.copy(EYE).add(new THREE.Vector3(0, -0.0025, 0.0097));
+    camera.position.copy(EYE);
+    controls.minDistance = controls.maxDistance = 0.01;   // orbit a tiny circle = turn your head
+    controls.minPolarAngle = 0.08 * Math.PI;
+    controls.maxPolarAngle = 0.92 * Math.PI;
+    controls.enableZoom = false;
+    controls.rotateSpeed = -0.35;                         // drag right to look right
+    camera.fov = 70; camera.near = 0.02;
+    head.visible = false;
+  } else {
+    camera.position.copy(saved.pos); controls.target.copy(saved.target);
+    controls.minDistance = saved.minD; controls.maxDistance = saved.maxD;
+    controls.minPolarAngle = saved.minP; controls.maxPolarAngle = saved.maxP;
+    controls.enableZoom = true;
+    controls.rotateSpeed = 1;
+    camera.fov = saved.fov; camera.near = saved.near;
+    head.visible = true;
+  }
+  camera.updateProjectionMatrix();
+  shared.uNear.value = on ? 1 : 0;
+  shared.uWedge.value = mode === 'volume' && !on ? 1 : 0;
+}
+tFirst.addEventListener('change', () => setFirstPerson(tFirst.checked));
+renderer.domElement.addEventListener('wheel', (e) => {   // zoom in first person = change field of view
+  if (!firstPerson) return;
+  e.preventDefault();
+  camera.fov = THREE.MathUtils.clamp(camera.fov * Math.exp(e.deltaY * 0.001), 20, 90);
+  camera.updateProjectionMatrix();
+}, { passive: false });
+
 const tRotate = $('tRotate');
 controls.autoRotateSpeed = 1.0;   // one full turn per minute
 tRotate.addEventListener('change', () => { controls.autoRotate = tRotate.checked; });
@@ -681,7 +727,7 @@ ui.seg.addEventListener('click', (e) => {
   air.geometry.dispose();
   air.geometry = buildAir(mode);
   applyDensity();
-  shared.uWedge.value = mode === 'volume' ? 1 : 0;
+  shared.uWedge.value = mode === 'volume' && !firstPerson ? 1 : 0;
   airMat.uniforms.uSize.value = MODES[mode].size;
   airMat.uniforms.uAlpha.value = MODES[mode].alpha;
   syncToggles();
