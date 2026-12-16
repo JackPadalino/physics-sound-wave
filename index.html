@@ -1,0 +1,730 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sound Waves in 3D: The Clap</title>
+<style>
+  :root {
+    --panel: rgba(14, 22, 38, 0.82);
+    --line: rgba(255, 255, 255, 0.10);
+    --text: #e8eef8;
+    --muted: #9fb0c8;
+    --accent: #ffb547;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1220; color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  #app { position: fixed; inset: 0; }
+  #app canvas { display: block; }
+
+  #panel {
+    position: fixed; top: 16px; left: 16px; width: 300px; max-height: calc(100% - 32px); overflow-y: auto;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px 16px 14px;
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    box-shadow: 0 10px 40px rgba(0,0,0,0.35);
+  }
+
+  .head { display: flex; align-items: center; justify-content: space-between; margin: 0 0 12px; }
+  h1 { font-size: 18px; margin: 0; letter-spacing: 0.2px; }
+  #collapseBtn {
+    width: 28px; height: 28px; border: none; border-radius: 7px; background: #1a2436; color: var(--muted);
+    font-size: 14px; cursor: pointer; display: grid; place-items: center; transition: transform 0.2s;
+  }
+  #collapseBtn:hover { color: var(--text); background: #26334c; }
+  #panel.collapsed #collapseBtn { transform: rotate(180deg); }
+  #panel.collapsed #panelBody { display: none; }
+  #clapBtn {
+    width: 100%; padding: 13px 0; font-size: 17px; font-weight: 700; letter-spacing: 0.3px;
+    color: #1b1203; background: linear-gradient(180deg, #ffc86b, #ff9f2e); border: none; border-radius: 10px;
+    cursor: pointer; box-shadow: 0 4px 0 #b8661a, 0 8px 20px rgba(255,159,46,0.25);
+    transition: transform 0.06s, box-shadow 0.06s;
+  }
+  .btnRow { display: grid; grid-template-columns: 1fr 92px; gap: 8px; }
+  #pauseBtn {
+    padding: 13px 0; font-size: 15px; font-weight: 700; color: var(--text); background: #2b3850;
+    border: none; border-radius: 10px; cursor: pointer; box-shadow: 0 4px 0 #1a2436;
+  }
+  #pauseBtn.on { background: var(--accent); color: #1b1203; box-shadow: 0 4px 0 #b8661a; }
+  #pauseBtn:active { transform: translateY(3px); box-shadow: 0 1px 0 #1a2436; }
+  .listeners { display: grid; grid-template-columns: 1fr 1fr; column-gap: 14px; }
+  .listeners .toggle { font-size: 13px; }
+  .listeners .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 7px; vertical-align: -1px; }
+  #clapBtn:active { transform: translateY(3px); box-shadow: 0 1px 0 #b8661a, 0 4px 12px rgba(255,159,46,0.25); }
+
+  .section { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+  .section-title { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin-bottom: 8px; }
+
+  .toggle { display: flex; align-items: center; justify-content: space-between; padding: 5px 0; font-size: 14px; cursor: pointer; user-select: none; }
+  .toggle input { display: none; }
+  .toggle .sw { position: relative; width: 38px; height: 22px; border-radius: 11px; background: #2b3850; transition: background 0.15s; flex: none; }
+  .toggle .sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #cfd8e6; transition: transform 0.15s; }
+  .toggle input:checked + .sw { background: var(--accent); }
+  .toggle input:checked + .sw::after { transform: translateX(16px); background: #fff; }
+  .toggle.big { font-weight: 600; font-size: 15px; }
+
+  .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; background: #1a2436; padding: 3px; border-radius: 9px; }
+  .seg button { background: transparent; color: var(--muted); border: none; padding: 7px 2px; font-size: 12px; border-radius: 7px; cursor: pointer; }
+  .seg button.on { background: #33466a; color: #fff; }
+  .seg.disabled { opacity: 0.4; pointer-events: none; }
+
+  .slider { display: block; font-size: 13px; margin-top: 8px; }
+  .slider.off { opacity: 0.4; pointer-events: none; }
+  .slider .lbl { display: flex; justify-content: space-between; color: var(--text); }
+  .slider .lbl span:last-child { color: var(--muted); font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; accent-color: var(--accent); margin: 6px 0 0; }
+
+  .legend { font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+  .legend div { display: flex; gap: 8px; align-items: flex-start; margin: 4px 0; }
+  .legend i { flex: none; width: 30px; height: 16px; border-radius: 3px; margin-top: 1px; background-color: #0b1220; border: 1px solid var(--line); }
+  .legend i.dense { background-image: radial-gradient(#c9d8f0 0.9px, transparent 1.3px); background-size: 3px 3px; }
+  .legend i.sparse { background-image: radial-gradient(#c9d8f0 0.9px, transparent 1.3px); background-size: 8px 8px; }
+  .legend b { color: var(--text); font-weight: 600; }
+
+  #hint { position: fixed; right: 16px; bottom: 18px; font-size: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<div id="panel">
+
+  <div class="head">
+    <h1>Sound from a clap</h1>
+    <button id="collapseBtn" title="Hide controls" aria-expanded="true">▲</button>
+  </div>
+  <div class="btnRow">
+    <button id="clapBtn">👏 Clap</button>
+    <button id="pauseBtn">⏸ Pause</button>
+  </div>
+  <label class="toggle" style="margin-top:10px">Loop <input type="checkbox" id="tRepeat"><span class="sw"></span></label>
+  <label class="toggle">Rotate <input type="checkbox" id="tRotate"><span class="sw"></span></label>
+  <div class="section">
+    <div class="section-title">Particle view</div>
+    <div class="seg" id="modeSeg">
+      <button data-mode="vertical" class="on">Vertical slice</button>
+      <button data-mode="horizontal">Flat slice</button>
+      <button data-mode="volume">Full 3D</button>
+    </div>
+  </div>
+  <div id="panelBody">
+
+  <div class="section">
+    <label class="toggle big">Air particles <input type="checkbox" id="tParticles" checked><span class="sw"></span></label>
+  </div>
+
+  <div class="section">
+    <div class="section-title">Listeners</div>
+    <div class="listeners" id="listenerToggles"></div>
+  </div>
+
+  <div class="section">
+    <label class="toggle">Real speed of sound <input type="checkbox" id="tReal"><span class="sw"></span></label>
+    <label class="slider" id="speedRow"><div class="lbl"><span>Wave speed</span><span id="speedVal"></span></div>
+      <input type="range" id="speed" min="0" max="1" step="0.05" value="0.6"></label>
+    <label class="slider"><div class="lbl"><span>Volume</span><span id="loudVal"></span></div>
+      <input type="range" id="loud" min="0.2" max="1" step="0.01" value="0.63"></label>
+    <label class="slider"><div class="lbl"><span>Air density</span><span id="densVal"></span></div>
+      <input type="range" id="dens" min="0.05" max="1" step="0.01" value="0.5"></label>
+  </div>
+
+  <div class="section legend">
+    <div><i class="dots dense"></i><span><b>Compression</b>: air particles squeezed together (higher pressure)</span></div>
+    <div><i class="dots sparse"></i><span><b>Rarefaction</b>: air particles spread apart (lower pressure)</span></div>
+  </div>
+  </div>
+</div>
+
+<div id="hint">Drag to rotate · Scroll to zoom</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "./vendor/three.module.js",
+  "three/addons/controls/OrbitControls.js": "./vendor/OrbitControls.js"
+} }
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// ---------------------------------------------------------------------------
+// Wave model
+// 1 scene unit = 1 metre. Sound is slowed down massively so it can be seen.
+// ---------------------------------------------------------------------------
+const WAVE = {
+  c: 2.0,          // on-screen wave speed (m per sim-second) at playback 1×
+  lambda: 1.6,     // distance from one compression band to the next
+  compW: 0.95,     // stretch of air (at rest) that gets squeezed into each band
+  cycles: 1,       // one clap = one compression followed by one rarefaction
+  strain: 1.25,    // how hard the air is squeezed (capped in the shader so particles never cross)
+  maxR: 15,        // where the wave has faded out
+};
+WAVE.len = WAVE.lambda * WAVE.cycles;
+const MAX_CLAPS = 8;
+const SRC = new THREE.Vector3(0, 1.24, 0.42); // where the hands meet
+
+// ---------------------------------------------------------------------------
+// Renderer / scene / camera
+// ---------------------------------------------------------------------------
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.getElementById('app').appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b1220);
+scene.fog = new THREE.Fog(0x0b1220, 60, 120);
+
+const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.05, 200);
+camera.position.set(0, 1.6, 9.5);
+const controls = new OrbitControls(camera, renderer.domElement);
+// The camera always orbits the figure (which is also the point of the Full 3D wedge),
+// so the figure stays in the middle of the view. Panning is off so it can't drift away.
+const FIGURE_CENTER = new THREE.Vector3(0, 1.0, 0);
+controls.target.copy(FIGURE_CENTER);
+controls.enablePan = false;
+controls.enableDamping = true;
+controls.maxPolarAngle = Math.PI * 0.495;
+controls.minDistance = 1.5;
+controls.maxDistance = 22.1;
+
+scene.add(new THREE.HemisphereLight(0xbcd4ff, 0x1a1f2b, 1.1));
+const sun = new THREE.DirectionalLight(0xffffff, 2.0);
+sun.position.set(4, 8, 6);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, near: 1, far: 30 });
+sun.shadow.bias = -0.0005;
+scene.add(sun);
+
+const ground = new THREE.Mesh(
+  new THREE.CircleGeometry(150, 96),
+  new THREE.MeshStandardMaterial({ color: 0x131b2b, roughness: 0.95 })
+);
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+const grid = new THREE.GridHelper(30, 30, 0x2f4466, 0x1d2a42);
+grid.position.y = 0.002;
+grid.material.transparent = true;
+grid.material.opacity = 0.6;
+scene.add(grid);
+
+// ---------------------------------------------------------------------------
+// Human figure: an artist's wooden mannequin (all one colour, smooth segments, ball joints).
+// Arms are driven by two-bone IK.
+// ---------------------------------------------------------------------------
+const figure = new THREE.Group();
+scene.add(figure);
+const matBody = new THREE.MeshStandardMaterial({ color: 0xf2b632, roughness: 0.45, metalness: 0.05 });
+
+const UP = new THREE.Vector3(0, 1, 0);
+const _v = new THREE.Vector3();
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+function add(geo) {
+  const mesh = new THREE.Mesh(geo, matBody);
+  mesh.castShadow = true; mesh.receiveShadow = true;
+  figure.add(mesh);
+  return mesh;
+}
+function placeLimb(mesh, a, b) {
+  _v.subVectors(b, a);
+  mesh.position.copy(a).addScaledVector(_v, 0.5);
+  mesh.quaternion.setFromUnitVectors(UP, _v.normalize());
+}
+// smooth tapered segment along Y, rounded shut at both ends (r1 at the bottom, r2 at the top)
+function segGeo(len, r1, r2) {
+  const pts = [];
+  for (let i = 0; i <= 24; i++) {
+    const t = i / 24;
+    pts.push(new THREE.Vector2(Math.max((r1 + (r2 - r1) * t) * Math.pow(Math.sin(Math.PI * t), 0.42), 1e-4), -len / 2 + t * len));
+  }
+  return new THREE.LatheGeometry(pts, 28);
+}
+const ball = (r, x, y, z) => add(new THREE.SphereGeometry(r, 24, 16)).position.set(x, y, z);
+const ellipsoid = (rx, ry, rz, x, y, z) => {
+  const m = add(new THREE.SphereGeometry(1, 32, 24));
+  m.scale.set(rx, ry, rz); m.position.set(x, y, z);
+  return m;
+};
+// a segment between two joints, leaving a small gap at each end so the ball joints show
+function seg(a, b, rA, rB, gap = 0.03) {
+  const m = add(segGeo(a.distanceTo(b) - 2 * gap, rA, rB));
+  placeLimb(m, a, b);
+  return m;
+}
+
+// head, neck, chest, waist, pelvis
+ellipsoid(0.088, 0.118, 0.098, 0, 1.70, 0.005);               // egg-shaped head, no face
+seg(V(0, 1.47, 0), V(0, 1.61, 0), 0.038, 0.032, 0.0);          // neck
+const chest = add(segGeo(0.36, 0.115, 0.165));
+chest.position.set(0, 1.31, 0); chest.scale.set(1, 1, 0.62);
+ball(0.068, 0, 1.12, 0);                                       // waist joint
+ellipsoid(0.15, 0.095, 0.1, 0, 0.99, 0);                       // pelvis
+
+// legs
+for (const s of [-1, 1]) {
+  const hip = V(0.09 * s, 0.92, 0), knee = V(0.1 * s, 0.5, 0.025), ankle = V(0.1 * s, 0.1, 0);
+  ball(0.062, hip.x, hip.y, hip.z);
+  seg(hip, knee, 0.078, 0.052);
+  ball(0.048, knee.x, knee.y, knee.z);
+  seg(knee, ankle, 0.056, 0.036);
+  ball(0.036, ankle.x, ankle.y, ankle.z);
+  ellipsoid(0.048, 0.035, 0.115, ankle.x, 0.042, 0.06);       // foot
+  ball(0.058, 0.2 * s, 1.42, 0);                               // shoulder joint
+}
+
+// arms (moved every frame by applyPose)
+const UPPER = 0.3, FORE = 0.27, ARM_GAP = 0.028;
+const upperGeo = segGeo(UPPER - 2 * ARM_GAP, 0.05, 0.04);
+const foreGeo = segGeo(FORE - 2 * ARM_GAP, 0.042, 0.03);
+const handGeo = new THREE.SphereGeometry(1, 24, 16);   // mitten hand, wrist at the origin
+handGeo.scale(0.018, 0.08, 0.045);
+handGeo.translate(0, 0.085, 0);
+const arms = {};
+for (const s of [-1, 1]) {
+  arms[s] = {
+    S: V(0.2 * s, 1.42, 0),
+    upper: add(upperGeo),
+    elbow: add(new THREE.SphereGeometry(0.04, 20, 14)),
+    fore: add(foreGeo),
+    wrist: add(new THREE.SphereGeometry(0.028, 16, 12)),
+    hand: add(handGeo),
+  };
+}
+
+// poses: wrist position (x = distance from the midline) and finger direction
+const POSES = {
+  rest:    { p: [0.25, 0.86, 0.04],  f: [0, -1, 0.12] },
+  ready:   { p: [0.27, 1.20, 0.36],  f: [0, 0.55, 1] },
+  contact: { p: [0.018, 1.19, 0.36], f: [0, 0.55, 1] },
+  bounce:  { p: [0.13, 1.20, 0.36],  f: [0, 0.55, 1] },
+};
+const clonePose = (q) => ({ p: [...q.p], f: [...q.f] });
+const lerpPose = (a, b, k) => ({ p: a.p.map((v, i) => v + (b.p[i] - v) * k), f: a.f.map((v, i) => v + (b.f[i] - v) * k) });
+let pose = clonePose(POSES.rest);
+
+const _H = new THREE.Vector3(), _E = new THREE.Vector3(), _pole = new THREE.Vector3(), _dir = new THREE.Vector3(), _n = new THREE.Vector3();
+const _fx = new THREE.Vector3(), _fy = new THREE.Vector3(), _fz = new THREE.Vector3(), _m = new THREE.Matrix4();
+function solveIK(S, H, a, b, pole, out) {
+  _dir.subVectors(H, S);
+  let L = _dir.length();
+  _dir.divideScalar(L);
+  L = THREE.MathUtils.clamp(L, Math.abs(a - b) + 1e-3, a + b - 1e-3);
+  const x = (a * a - b * b + L * L) / (2 * L);
+  const h = Math.sqrt(Math.max(a * a - x * x, 0));
+  _n.subVectors(pole, S).addScaledVector(_dir, -_n.subVectors(pole, S).dot(_dir)).normalize();
+  out.copy(S).addScaledVector(_dir, x).addScaledVector(_n, h);
+}
+function applyPose() {
+  for (const s of [-1, 1]) {
+    const arm = arms[s];
+    _H.set(pose.p[0] * s, pose.p[1], pose.p[2]);
+    _pole.set(arm.S.x + 0.5 * s, arm.S.y - 0.4, arm.S.z - 0.25);
+    solveIK(arm.S, _H, UPPER, FORE, _pole, _E);
+    placeLimb(arm.upper, arm.S, _E);   // segments taper toward the hand
+    placeLimb(arm.fore, _E, _H);
+    arm.elbow.position.copy(_E);
+    arm.wrist.position.copy(_H);
+    // hand: fingers along f, palm facing the midline
+    _fy.set(pose.f[0] * s, pose.f[1], pose.f[2]).normalize();
+    _fx.set(s, 0, 0).addScaledVector(_fy, -_fy.x * s).normalize();
+    _fz.crossVectors(_fx, _fy);
+    _m.makeBasis(_fx, _fy, _fz);
+    arm.hand.quaternion.setFromRotationMatrix(_m);
+    arm.hand.position.copy(_H);
+  }
+}
+applyPose();
+
+// Listeners: copies of the mannequin (arms at rest) standing at different distances, facing the clapper
+// spread around the clapper roughly every 60°, at mixed distances (angle 0° = toward the starting camera)
+const LISTENERS = [
+  { name: 'Purple', color: 0x9b5fd6, x:  -2.39, z:   6.14 },   // 6.6 m away, 339°
+  { name: 'Green',  color: 0x3fbf5a, x:   5.52, z:   8.93 },   // 10.5 m away (edge of the Full 3D air), 32°
+  { name: 'Teal',   color: 0x2fb8b0, x:   5.98, z:  -0.52 },   // 6 m away, 95°
+  { name: 'Blue',   color: 0x4a86e8, x:   4.50, z:  -7.79 },   // 9 m away, 150°
+  { name: 'Red',    color: 0xe04848, x:  -2.50, z:  -4.33 },   // 5 m away, 210°
+  { name: 'Pink',   color: 0xe86aa8, x: -10.49, z:  -0.37 },   // 10.5 m away (edge of the Full 3D air), 268°
+];
+LISTENERS.sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z));   // closest first in the panel
+for (const L of LISTENERS) {
+  const mat = new THREE.MeshStandardMaterial({ color: L.color, roughness: 0.45, metalness: 0.05 });
+  const copy = figure.clone(true);
+  copy.traverse((o) => { if (o.isMesh) o.material = mat; });
+  copy.position.set(L.x, 0, L.z);
+  copy.rotation.y = Math.atan2(-L.x, -L.z);   // turn to face the clapper
+  scene.add(copy);
+  // on/off switch in the panel
+  const lbl = document.createElement('label');
+  lbl.className = 'toggle';
+  const hex = '#' + L.color.toString(16).padStart(6, '0');
+  lbl.innerHTML = `<span><i class="dot" style="background:${hex}"></i>${L.name}</span><input type="checkbox" checked><span class="sw"></span>`;
+  lbl.querySelector('input').addEventListener('change', (e) => { copy.visible = e.target.checked; });
+  document.getElementById('listenerToggles').appendChild(lbl);
+}
+
+// clap animation
+const ease = {
+  inOut: (k) => k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2,
+  in: (k) => k * k * k,
+  out: (k) => 1 - (1 - k) * (1 - k),
+  lin: (k) => k,
+};
+const SEQ = [
+  { to: 'ready',   d: 0.30, e: ease.inOut },
+  { to: 'contact', d: 0.10, e: ease.in, emit: true },
+  { to: 'bounce',  d: 0.10, e: ease.out },
+  { to: 'bounce',  d: 0.35, e: ease.lin },
+  { to: 'rest',    d: 0.55, e: ease.inOut },
+];
+let anim = null, queued = false;
+function startClap() {
+  if (anim && anim.i <= 1) { queued = true; return; }
+  const dist = Math.hypot(...pose.p.map((v, i) => v - POSES.ready.p[i]));
+  anim = { i: 0, t: 0, from: clonePose(pose), d0: SEQ[0].d * THREE.MathUtils.clamp(dist / 0.45, 0.35, 1) };
+}
+function updateAnim(dt) {
+  if (!anim) return;
+  anim.t += dt;
+  const seg = SEQ[anim.i];
+  const d = anim.i === 0 ? anim.d0 : seg.d;
+  const k = Math.min(anim.t / d, 1);
+  pose = lerpPose(anim.from, POSES[seg.to], seg.e(k));
+  if (k >= 1) {
+    if (seg.emit) emitClap();
+    anim.i++; anim.t = 0; anim.from = clonePose(pose);
+    if (queued && anim.i >= 2) { queued = false; anim = null; startClap(); }
+    else if (anim.i >= SEQ.length) anim = null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Clap events
+// ---------------------------------------------------------------------------
+let simTime = 0;    // drives the figure's movements (real seconds × playback speed)
+let waveTime = 0;   // drives the sound waves (normally the same as simTime; far faster at real speed)
+const REAL_C = 343; // speed of sound in air at about 20 °C, m/s
+const clapTimes = new Array(MAX_CLAPS).fill(-1);
+let lastClap = -1;
+
+function emitClap() {
+  let slot = clapTimes.indexOf(-1);
+  if (slot < 0) slot = clapTimes.indexOf(Math.min(...clapTimes));
+  const lead = WAVE.compW / 2;                  // distance from pulse front to the middle of its first band
+  clapTimes[slot] = waveTime - lead / WAVE.c;
+  lastClap = simTime;                           // moment of contact
+}
+function expireClaps() {
+  const life = (WAVE.maxR + WAVE.len) / WAVE.c;
+  for (let i = 0; i < MAX_CLAPS; i++) if (clapTimes[i] >= 0 && waveTime - clapTimes[i] > life) clapTimes[i] = -1;
+}
+
+// ---------------------------------------------------------------------------
+// Air particles (GPU-displaced along the radial direction)
+// ---------------------------------------------------------------------------
+const shared = {
+  uTime: { value: 0 },
+  uDrift: { value: 0 },                          // real-time clock for the air's random drift
+  uC: { value: WAVE.c },
+  uLambda: { value: WAVE.lambda },
+  uLen: { value: WAVE.len },
+  uW: { value: WAVE.compW },
+  uAmp: { value: WAVE.strain },
+  uMaxR: { value: WAVE.maxR },
+  uClaps: { value: clapTimes.slice() },
+  uSrc: { value: SRC },
+  uPx: { value: 1 },
+  uBase: { value: new THREE.Color(0xc9d8f0) },
+  uWedge: { value: 0 },                          // Full 3D: fade out the air between the camera and the figure
+  uWedgeHalf: { value: THREE.MathUtils.degToRad(45) }, // fade wedge half-angle (90° wedge)
+  uApex: { value: new THREE.Vector3(0, 0, 0) },   // point of the wedge = centre of the figure (on the ground)
+  uCamDir: { value: new THREE.Vector3(0, 0, 1) }, // horizontal direction from the hands to the camera
+};
+
+const particleVS = /* glsl */`
+  uniform float uTime, uDrift, uC, uLambda, uLen, uW, uAmp, uMaxR, uSize, uPx;
+  uniform float uClaps[${MAX_CLAPS}];
+  uniform vec3 uSrc;
+  uniform float uWedge, uWedgeHalf;
+  uniform vec3 uApex;
+  varying float vFade;
+  varying float vBright;
+  uniform vec3 uCamDir;
+  attribute float seed;
+  attribute float edge;     // 1 inside the view's boundary, fading to 0 beyond it
+  varying float vEdge;
+  const float PI = 3.14159265;
+
+  // Outward displacement through one wave cycle, per unit of squeeze.
+  // x = distance behind the cycle's leading edge (rest position).
+  // [0, W): the air is squeezed into a tight band; [W, λ): it is stretched out.
+  // Squeeze profile is 1 - cos^8 (flat-topped, so the whole band is packed tight), G is its integral.
+  // The displacement returns to 0 at the end of each cycle, so particles end where they started.
+  const float GPI = 0.7265625 * PI;   // G(PI) = (1 - 35/128) * PI
+  float G(float t) {
+    return t - (35.0 * t + 28.0 * sin(2.0 * t) + 7.0 * sin(4.0 * t) + 1.3333333 * sin(6.0 * t) + 0.125 * sin(8.0 * t)) / 128.0;
+  }
+  float cycleU(float x) {
+    float W = uW, W2 = uLambda - uW;
+    if (x < W) return W / PI * G(PI * x / W);
+    return W / PI * (GPI - G(PI * (x - W) / W2));
+  }
+  float pulseU(float s) {               // s = r - front distance (s <= 0 is behind the front)
+    float x = -s;
+    if (x < 0.0 || x >= uLen) return 0.0;
+    float k = floor(x / uLambda);
+    float cycleAmp = 1.0 - 0.06 * k;    // first band is the strongest
+    return cycleAmp * cycleU(x - k * uLambda);
+  }
+  float falloff(float r) { return 25.0 / (25.0 + r) * (1.0 - smoothstep(11.0, uMaxR, r)); }
+  float dispAt(float r) {
+    float u = 0.0;
+    for (int i = 0; i < ${MAX_CLAPS}; i++) {
+      float t0 = uClaps[i];
+      if (t0 < 0.0) continue;
+      u += pulseU(r - uC * (uTime - t0));
+    }
+    return u * min(uAmp * falloff(r), 0.95);  // keep below 1 so particles never pass each other
+  }
+  void main() {
+    vec3 p = position;
+    vEdge = edge;
+    vec3 d = p - uSrc;
+    // Full 3D: air straight between the camera and the figure is invisible, fading back in
+    // gradually toward the edges of a wedge (angle measured around the figure, horizontally)
+    vFade = 1.0;
+    if (uWedge > 0.5) {
+      vec3 fromApex = vec3(p.x - uApex.x, 0.0, p.z - uApex.z);
+      float ang = acos(clamp(dot(normalize(fromApex + 1e-5), uCamDir), -1.0, 1.0));
+      // 100% at the wedge edge (45°), then 5% less for every 5° closer to the centre line: 95% at 40°, 90% at 35° ... 55% at 0°
+      if (ang < uWedgeHalf) vFade = 1.0 - 0.05 * ceil((uWedgeHalf - ang) / radians(5.0));
+    }
+    float r = max(length(d), 1e-4);
+    vec3 dir = d / r;
+    float u = dispAt(r);
+    // Full 3D only: compressed air glows up to 50% brighter, so the wave boundary stands out
+    vBright = 1.0;
+    if (uWedge > 0.5) {
+      float squeeze = (u - dispAt(r + 0.03)) / 0.03;   // > 0 where particles are pushed closer together
+      vBright = 1.0 + 0.5 * clamp(squeeze / 0.5, 0.0, 1.0);
+    }
+    p += dir * u;
+    p += 0.012 * vec3(sin(uDrift * 7.3 + seed * 61.0), sin(uDrift * 6.1 + seed * 23.0), sin(uDrift * 8.9 + seed * 97.0)); // random air motion (always real time)
+    vec4 mv = modelViewMatrix * vec4(p, 1.0);
+    gl_PointSize = min(uSize * uPx * (10.0 / -mv.z), uSize * uPx * 1.1);  // never bigger than slice dots
+    gl_Position = projectionMatrix * mv;
+  }
+`;
+const particleFS = /* glsl */`
+  uniform float uAlpha;
+  uniform vec3 uBase;
+  varying float vFade;
+  varying float vBright;
+  varying float vEdge;
+  void main() {
+    vec2 c = gl_PointCoord - 0.5;
+    float d = length(c);
+    if (d > 0.5) discard;
+    gl_FragColor = vec4(min(uBase * vBright, vec3(1.0)), min(uAlpha * vBright, 1.0) * vFade * vEdge * smoothstep(0.5, 0.25, d));
+  }
+`;
+const airMat = new THREE.ShaderMaterial({
+  uniforms: { ...shared, uSize: { value: 3.2 }, uAlpha: { value: 0.9 } },
+  vertexShader: particleVS, fragmentShader: particleFS,
+  transparent: true, depthWrite: false, blending: THREE.NormalBlending,
+});
+
+const MODES = {
+  vertical:   { size: 3.2, alpha: 0.9 },
+  horizontal: { size: 3.2, alpha: 0.9 },
+  volume:     { size: 3.2, alpha: 0.9 },
+};
+
+// Built at MAX_DENSITY × the normal particle count, in random order, so the
+// density slider can show any fraction of them and the air thins out evenly.
+const MAX_DENSITY = 2;
+// Air fills the whole view. Inside each view's original boundary particles are fully opaque;
+// beyond it they fade out gradually over FADE_W metres.
+const FADE_W = 7;
+const BOUNDS = {
+  vertical:   { halfW: 13, top: 22 },   // slab
+  horizontal: { R: 13 },                // disc at hand height
+  volume:     { R: 11, top: 22 },       // cylinder as tall as it is wide
+};
+const smooth01 = (t) => { t = Math.min(Math.max(t, 0), 1); return t * t * (3 - 2 * t); };
+function edgeFade(mode, x, y, z) {
+  const b = BOUNDS[mode];
+  let out;   // distance past the boundary (0 inside)
+  if (mode === 'vertical') out = Math.hypot(Math.max(Math.abs(x) - b.halfW, 0), Math.max(y - b.top, 0));
+  else if (mode === 'horizontal') out = Math.max(Math.hypot(x, z) - b.R, 0);
+  else out = Math.hypot(Math.max(Math.hypot(x, z) - b.R, 0), Math.max(y - b.top, 0));
+  return 1 - smooth01(out / FADE_W);
+}
+function buildAir(mode) {
+  const pos = [];
+  const rnd = Math.random;
+  const k2 = 1 / Math.sqrt(MAX_DENSITY), k3 = 1 / Math.cbrt(MAX_DENSITY);  // spacing scale for 2D / 3D
+  const b = BOUNDS[mode];
+  if (mode === 'vertical') {          // thin slab through the figure, facing the default camera
+    const sp = 0.07 * k2, W = b.halfW + FADE_W, H = b.top + FADE_W;
+    for (let x = -W; x < W; x += sp) for (let y = 0; y < H; y += sp)
+      pos.push(x + rnd() * sp, y + rnd() * sp, (rnd() - 0.5) * 0.08);
+  } else if (mode === 'horizontal') { // flat disc at hand height
+    const sp = 0.075 * k2, R = b.R + FADE_W;
+    for (let x = -R; x < R; x += sp) for (let z = -R; z < R; z += sp) {
+      const px = x + rnd() * sp, pz = z + rnd() * sp;
+      if (px * px + pz * pz < R * R) pos.push(px, SRC.y + (rnd() - 0.5) * 0.06, pz);
+    }
+  } else {                            // whole volume of air
+    const sp = 0.26 * k3, R = b.R + FADE_W, H = b.top + FADE_W;
+    for (let x = -R; x < R; x += sp) for (let z = -R; z < R; z += sp) for (let y = 0; y < H; y += sp) {
+      const px = x + rnd() * sp, py = y + rnd() * sp, pz = z + rnd() * sp;
+      if (px * px + pz * pz < R * R && edgeFade(mode, px, py, pz) > 0.004) pos.push(px, py, pz);
+    }
+  }
+  for (let i = pos.length / 3 - 1; i > 0; i--) {   // shuffle points
+    const j = Math.floor(rnd() * (i + 1));
+    for (let c = 0; c < 3; c++) { const t = pos[3 * i + c]; pos[3 * i + c] = pos[3 * j + c]; pos[3 * j + c] = t; }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  const seeds = new Float32Array(pos.length / 3);
+  for (let i = 0; i < seeds.length; i++) seeds[i] = Math.random();
+  g.setAttribute('seed', new THREE.BufferAttribute(seeds, 1));
+  const edge = new Float32Array(pos.length / 3);
+  for (let i = 0; i < edge.length; i++) edge[i] = edgeFade(mode, pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]);
+  g.setAttribute('edge', new THREE.BufferAttribute(edge, 1));
+  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 100);
+  return g;
+}
+function applyDensity() {
+  const total = air.geometry.attributes.position.count;
+  air.geometry.setDrawRange(0, Math.round(total * +ui.dens.value));
+}
+
+const air = new THREE.Points(buildAir('vertical'), airMat);
+scene.add(air);
+
+// ---------------------------------------------------------------------------
+// UI
+// ---------------------------------------------------------------------------
+const $ = (id) => document.getElementById(id);
+const ui = {
+  particles: $('tParticles'), dens: $('dens'), densVal: $('densVal'),
+  real: $('tReal'), speedRow: $('speedRow'),
+  speed: $('speed'), loud: $('loud'), speedVal: $('speedVal'), loudVal: $('loudVal'), seg: $('modeSeg'),
+};
+let mode = 'vertical';
+$('clapBtn').addEventListener('click', () => startClap());
+const collapseBtn = $('collapseBtn');
+collapseBtn.addEventListener('click', () => {
+  const collapsed = $('panel').classList.toggle('collapsed');
+  collapseBtn.title = collapsed ? 'Show controls' : 'Hide controls';
+  collapseBtn.setAttribute('aria-expanded', String(!collapsed));
+});
+// Rotate: slowly orbit the camera around the figure; zoom and tilt still work while it turns
+const tRotate = $('tRotate');
+controls.autoRotateSpeed = 1.0;   // one full turn per minute
+tRotate.addEventListener('change', () => { controls.autoRotate = tRotate.checked; });
+let paused = false;
+const pauseBtn = $('pauseBtn');
+pauseBtn.addEventListener('click', () => {
+  paused = !paused;
+  pauseBtn.textContent = paused ? '▶ Play' : '⏸ Pause';
+  pauseBtn.classList.toggle('on', paused);
+});
+// Keep clapping: one clap per pulse length, so each clap's wave is fully out of the hands before the next
+const REPEAT_GAP = (WAVE.len + 0.6) / WAVE.c;   // sim-seconds between claps
+const tRepeat = $('tRepeat');
+tRepeat.addEventListener('change', () => { if (tRepeat.checked && !anim) startClap(); });
+function autoClap() {
+  if (!tRepeat.checked) return;
+  const idle = !anim || anim.i >= 3;            // not already on the way to a clap
+  const due = lastClap < 0 || simTime - lastClap >= REPEAT_GAP - 0.45;  // ≈0.45 s from start to contact
+  if (idle && due) startClap();
+}
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) startClap(); }
+});
+function syncToggles() {
+  air.visible = ui.particles.checked;
+  ui.seg.classList.toggle('disabled', !ui.particles.checked);
+}
+ui.particles.addEventListener('change', syncToggles);
+syncToggles();
+
+function syncSliders() {
+  const sp = +ui.speed.value;
+  ui.speedVal.textContent = sp === 0 ? 'paused' : `${sp.toFixed(2)}×`;
+  ui.loudVal.textContent = `${Math.round(+ui.loud.value * 100)}%`;
+  ui.densVal.textContent = `${Math.round(+ui.dens.value * 100)}%`;
+  applyDensity();
+  shared.uAmp.value = WAVE.strain * 1.6 * +ui.loud.value;   // 100% volume = the old 160% loudness
+}
+ui.speed.addEventListener('input', syncSliders);
+function syncReal() { ui.speedRow.classList.toggle('off', ui.real.checked); }
+ui.real.addEventListener('change', syncReal);
+syncReal();
+ui.loud.addEventListener('input', syncSliders);
+ui.dens.addEventListener('input', syncSliders);
+syncSliders();
+
+ui.seg.addEventListener('click', (e) => {
+  const btn = e.target.closest('button');
+  if (!btn || btn.dataset.mode === mode) return;
+  mode = btn.dataset.mode;
+  for (const b of ui.seg.children) b.classList.toggle('on', b === btn);
+  air.geometry.dispose();
+  air.geometry = buildAir(mode);
+  applyDensity();
+  shared.uWedge.value = mode === 'volume' ? 1 : 0;
+  airMat.uniforms.uSize.value = MODES[mode].size;
+  airMat.uniforms.uAlpha.value = MODES[mode].alpha;
+  syncToggles();
+});
+
+
+function onResize() {
+  const W = window.innerWidth, H = window.innerHeight;
+  camera.aspect = W / H;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  shared.uPx.value = renderer.getPixelRatio() * window.innerHeight / 800;
+}
+window.addEventListener('resize', onResize);
+onResize();
+
+// ---------------------------------------------------------------------------
+// Main loop
+// ---------------------------------------------------------------------------
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const realDt = paused ? (clock.getDelta(), 0) : Math.min(clock.getDelta(), 0.05);   // pause freezes everything
+  // Real speed of sound: the figure moves in real time and the wave travels at 343 m/s
+  // (about 170× faster than the slowed-down wave), so it crosses the air in a few hundredths of a second.
+  const real = ui.real.checked;
+  const dt = real ? realDt : realDt * +ui.speed.value;
+  simTime += dt;
+  waveTime += real ? realDt * REAL_C / WAVE.c : dt;
+
+  autoClap();
+  updateAnim(dt);
+  applyPose();
+  expireClaps();
+
+  shared.uTime.value = waveTime;
+  shared.uDrift.value += realDt * 0.6;   // same drift pace as the old default playback speed
+  shared.uClaps.value = clapTimes.slice();
+
+  controls.update();
+  const ap = shared.uApex.value;
+  shared.uCamDir.value.set(camera.position.x - ap.x, 0, camera.position.z - ap.z).normalize();
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
