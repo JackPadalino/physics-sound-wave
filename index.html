@@ -107,15 +107,15 @@
   <div class="section">
     <div class="section-title">Particle view</div>
     <div class="seg" id="modeSeg">
-      <button data-mode="vertical" class="on">Vertical slice</button>
+      <button data-mode="vertical">Vertical slice</button>
       <button data-mode="horizontal">Flat slice</button>
-      <button data-mode="volume">Full 3D</button>
+      <button data-mode="volume" class="on">Full 3D</button>
     </div>
   </div>
   <div id="panelBody">
 
   <div class="section">
-    <label class="toggle big">Air particles <input type="checkbox" id="tParticles" checked><span class="sw"></span></label>
+    <label class="toggle big">Air particles <input type="checkbox" id="tParticles"><span class="sw"></span></label>
   </div>
 
   <div class="section">
@@ -364,12 +364,13 @@ for (const L of LISTENERS) {
   copy.traverse((o) => { if (o.isMesh) o.material = mat; });
   copy.position.set(L.x, 0, L.z);
   copy.rotation.y = Math.atan2(-L.x, -L.z);   // turn to face the clapper
+  copy.visible = false;
   scene.add(copy);
   // on/off switch in the panel
   const lbl = document.createElement('label');
   lbl.className = 'toggle';
   const hex = '#' + L.color.toString(16).padStart(6, '0');
-  lbl.innerHTML = `<span><i class="dot" style="background:${hex}"></i>${L.name}</span><input type="checkbox" checked><span class="sw"></span>`;
+  lbl.innerHTML = `<span><i class="dot" style="background:${hex}"></i>${L.name}</span><input type="checkbox"><span class="sw"></span>`;   // listeners start hidden
   lbl.querySelector('input').addEventListener('change', (e) => { copy.visible = e.target.checked; });
   document.getElementById('listenerToggles').appendChild(lbl);
 }
@@ -447,7 +448,7 @@ const shared = {
   uPx: { value: 1 },
   uBase: { value: new THREE.Color(0xc9d8f0) },
   uNear: { value: 0 },                           // first person: fade out air right in front of the eyes
-  uWedge: { value: 0 },                          // Full 3D: fade out the air between the camera and the figure
+  uWedge: { value: 1 },                          // Full 3D: fade out the air between the camera and the figure
   uWedgeHalf: { value: THREE.MathUtils.degToRad(45) }, // fade wedge half-angle (90° wedge)
   uApex: { value: new THREE.Vector3(0, 0, 0) },   // point of the wedge = centre of the figure (on the ground)
   uCamDir: { value: new THREE.Vector3(0, 0, 1) }, // horizontal direction from the hands to the camera
@@ -615,7 +616,7 @@ function applyDensity() {
   air.geometry.setDrawRange(0, Math.round(total * +ui.dens.value));
 }
 
-const air = new THREE.Points(buildAir('vertical'), airMat);
+const air = new THREE.Points(buildAir('volume'), airMat);   // starts in Full 3D
 scene.add(air);
 
 // ---------------------------------------------------------------------------
@@ -627,7 +628,7 @@ const ui = {
   real: $('tReal'), speedRow: $('speedRow'),
   speed: $('speed'), loud: $('loud'), speedVal: $('speedVal'), loudVal: $('loudVal'), seg: $('modeSeg'),
 };
-let mode = 'vertical';
+let mode = 'volume';
 $('clapBtn').addEventListener('click', () => startClap());
 const collapseBtn = $('collapseBtn');
 collapseBtn.addEventListener('click', () => {
