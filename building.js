@@ -208,7 +208,7 @@ export function addCampus(scene, renderer, ground, grid) {
     yellow: new THREE.MeshStandardMaterial({ color: 0xf4d22a, roughness: 0.5, emissive: 0xf4d22a, emissiveIntensity: 0.45 }),
     blue: texMat(TEX.bluePanel, 3, 3, { roughness: 0.35, metalness: 0.25, envMap: env, envMapIntensity: 0.5 }),
     yellowPanel: texMat(TEX.yellowPanel, 3, 1.5, { roughness: 0.45, emissive: 0xf4d22a, emissiveIntensity: 0.45 }),
-    stair: texMat(TEX.stair, 5.3, 1.6, { roughness: 0.15, metalness: 0.25, envMap: env }, 8.3, 3.4),
+    stair: texMat(TEX.stair, 5.3, 1.6, { roughness: 0.15, metalness: 0.25, envMap: env }, 8.3, 6.0),
     windowYellow: texMat(TEX.windowYellow, 3, 2.4, { roughness: 0.15, metalness: 0.2, envMap: env }),
     winUpper: texMat(TEX.windowYellow, 9.2 / 3, 3.4, { roughness: 0.15, metalness: 0.2, envMap: env }, -1.7, 8.2),
     winLower: texMat(TEX.windowYellow, 9.2 / 3, 2.0, { roughness: 0.15, metalness: 0.2, envMap: env }, -1.7, 5.0),
@@ -284,9 +284,9 @@ export function addCampus(scene, renderer, ground, grid) {
   railing(13.6, 44, 11.5, ZF + 0.2);
 
   // ---------- glass stair tower with thick yellow bands ----------
-  put(8.3, 13.6, 0, 1.8, ZF - 1, ZF + 1.2, M.brick);
-  put(8.1, 13.8, 1.8, 3.4, ZF - 1.1, ZF + 1.4, M.yellowPanel);               // yellow base band
-  put(8.3, 13.6, 3.4, 21.5, ZF - 1, ZF + 1.2, [M.stair, M.stair, M.roof, M.roof, M.stair, M.stair]);
+  put(8.3, 13.6, 0, 4.4, ZF - 1, ZF + 1.2, M.brick);
+  put(8.1, 13.8, 4.4, 6.0, ZF - 1.1, ZF + 1.4, M.yellowPanel);               // yellow band, level with the bottom of the yellow block
+  put(8.3, 13.6, 6.0, 21.5, ZF - 1, ZF + 1.2, [M.stair, M.stair, M.roof, M.roof, M.stair, M.stair]);
   put(8.1, 13.8, 21.5, 23, ZF - 1.1, ZF + 1.4, M.yellowPanel);               // yellow cap
 
   // ---------- right wing: silver panels, ribbon window, green corner ----------
