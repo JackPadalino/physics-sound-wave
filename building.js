@@ -249,7 +249,10 @@ export function addCampus(scene, renderer, ground, grid) {
   for (let x = -32; x <= -5; x += 4.5) put(x, x + 1.4, 1.2, 2.6, ZF, ZF + 0.05, M.darkGlass);
 
   // ---------- skinny dark-blue slab between the yellow block and the stair tower ----------
-  put(7.4, 8.3, 0, 25.6, ZB, ZF + 9, M.blue);                                // skinny dark-blue slab, from the back of the building to the edge of the pavement
+  // skinny dark-blue slab, from the back of the building to the edge of the pavement. It is
+  // cantilevered: it starts 3 m up, so it hangs over the pavement without touching the ground.
+  put(7.4, 8.3, 3, 25.6, ZB, ZF + 9, M.blue);
+  put(7.4, 8.3, 0, 3, ZB, ZF, M.brick);                                      // wall below it, inside the building line
   put(EL, 7.4, 4.4, 12.2, ZB, ZF - 1, [M.metal, M.metal, M.roof, M.recess, M.metal, M.metal]);  // building behind the yellow block
 
   // ---------- entrance: brick piers either side, four yellow doors set back between them ----------
