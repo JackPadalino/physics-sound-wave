@@ -210,6 +210,8 @@ export function addCampus(scene, renderer, ground, grid) {
     yellowPanel: texMat(TEX.yellowPanel, 3, 1.5, { roughness: 0.45, emissive: 0xf4d22a, emissiveIntensity: 0.45 }),
     stair: texMat(TEX.stair, 5.3, 1.6, { roughness: 0.15, metalness: 0.25, envMap: env }, 8.3, 3.4),
     windowYellow: texMat(TEX.windowYellow, 3, 2.4, { roughness: 0.15, metalness: 0.2, envMap: env }),
+    winUpper: texMat(TEX.windowYellow, 16.9 / 6, 3.4, { roughness: 0.15, metalness: 0.2, envMap: env }, -10, 8.2),
+    winLower: texMat(TEX.windowYellow, 16.9 / 6, 2.0, { roughness: 0.15, metalness: 0.2, envMap: env }, -10, 5.0),
     doorGlass: new THREE.MeshStandardMaterial({ color: 0x3a4a5c, roughness: 0.1, metalness: 0.3 }),
     pavers: texMat(TEX.pavers, 1, 1, { roughness: 0.9 }),
     lime: new THREE.MeshStandardMaterial({ color: 0xc4d94a, roughness: 0.5 }),
@@ -227,39 +229,54 @@ export function addCampus(scene, renderer, ground, grid) {
   const ZB = ZF + D;             // back wall
   const roofed = (m) => [m, m, M.roof, M.roof, m, m];
 
+  // roof railing: posts every 1.5 m with a top and middle rail
+  function railing(x0, x1, y, z) {
+    put(x0, x1, y + 0.6, y + 0.66, z - 0.05, z + 0.05, M.rail);
+    put(x0, x1, y + 0.3, y + 0.34, z - 0.05, z + 0.05, M.rail);
+    const n = Math.floor((x1 - x0) / 1.5) + 1;
+    const posts = new THREE.InstancedMesh(new THREE.BoxGeometry(0.05, 0.66, 0.05), M.rail, n);
+    for (let i = 0; i < n; i++) posts.setMatrixAt(i, new THREE.Matrix4().makeTranslation(x0 + i * 1.5, y + 0.33, z));
+    campus.add(posts);
+  }
+
   // ---------- left wing: silver panels with yellow-green stripes ----------
-  put(-34, -6, 0, 3.6, ZB, ZF, M.brick);
-  put(-34, -6, 3.6, 3.85, ZB, ZF + 0.12, M.stone);
-  put(-34, -6, 3.85, 12.5, ZB, ZF, roofed(M.metal));
-  for (const y of [6.6, 10.4]) put(-34, -6, y, y + 0.14, ZF, ZF + 0.08, M.lime);
+  put(-34, -10.5, 0, 3.6, ZB, ZF, M.brick);
+  put(-34, -10.5, 3.6, 3.85, ZB, ZF + 0.12, M.stone);
+  put(-34, -10.5, 3.85, 12.5, ZB, ZF, roofed(M.metal));
+  for (const y of [6.6, 10.4]) put(-34, -10.5, y, y + 0.14, ZF, ZF + 0.08, M.lime);
   for (const x of [-31, -25, -19]) put(x, x + 3, 7.2, 9.6, ZF, ZF + 0.05, M.windowYellow);
-  for (let x = -32; x <= -10; x += 4.5) put(x, x + 1.4, 1.2, 2.6, ZF, ZF + 0.05, M.darkGlass);
-  put(-34, -6, 13.1, 13.16, ZF + 0.15, ZF + 0.25, M.rail);                   // roof railing
-  const posts = new THREE.InstancedMesh(new THREE.BoxGeometry(0.05, 0.6, 0.05), M.rail, 19);
-  for (let i = 0; i < 19; i++) posts.setMatrixAt(i, new THREE.Matrix4().makeTranslation(-34 + i * 1.5, 12.8, ZF + 0.2));
-  campus.add(posts);
+  for (let x = -32; x <= -14; x += 4.5) put(x, x + 1.4, 1.2, 2.6, ZF, ZF + 0.05, M.darkGlass);
 
   // ---------- skinny dark-blue slab between the yellow block and the stair tower ----------
   put(7.4, 8.3, 0, 25.6, ZB, ZF + 1.0, M.blue);                              // skinny dark-blue slab, front to back of the building
-  put(-7, 7.4, 4.6, 12.2, ZB, ZF - 1, roofed(M.metal));                      // building behind the yellow block
+  put(-10.5, 7.4, 4.4, 12.2, ZB, ZF - 1, [M.metal, M.metal, M.roof, M.recess, M.metal, M.metal]);  // building behind the yellow block
 
-  // ---------- entrance: four yellow doors in a dark hall, brick to the right ----------
-  put(-7, 1.8, 0, 4.6, ZB, ZF - 2.5, M.recess);
-  put(1.8, 7.4, 0, 4.6, ZB, ZF, M.brick);
-  put(-6.2, 1.2, 0, 3.0, ZF - 2.6, ZF - 2.45, M.yellow);                     // door frames
+  // ---------- entrance: brick piers either side, four yellow doors set back between them ----------
+  put(-10.5, -6.5, 0, 4.4, ZB, ZF, M.brick);                                 // left pier
+  put(1.8, 7.4, 0, 4.4, ZB, ZF, M.brick);                                    // right pier
+  put(-6.5, 1.8, 0, 4.4, ZB, ZF - 2.5, M.recess);                            // dark hall behind the doors
+  put(-6.05, 1.35, 0, 3.0, ZF - 2.6, ZF - 2.45, M.yellow);                   // door frames
   for (let i = 0; i < 4; i++) {
-    const x = -6.0 + i * 1.8;
+    const x = -5.75 + i * 1.8;
     put(x, x + 1.4, 0.1, 2.8, ZF - 2.45, ZF - 2.4, M.darkGlass);
     put(x + 0.25, x + 1.15, 0.9, 2.5, ZF - 2.4, ZF - 2.37, M.doorGlass);
   }
 
-  // ---------- two-tier yellow block over the entrance ----------
-  put(-10.5, 7.4, 4.4, 7.6, ZF - 1, ZF + 4.2, M.yellowPanel);                // lower box: runs to the blue slab, sticks out furthest; its underside is the canopy
-  put(-10.5, 7.4, 7.6, 12.2, ZF - 1, ZF + 2.6, M.yellowPanel);               // upper box, also runs to the blue slab
-  put(-4.4, 0.1, 8.3, 11.6, ZF + 2.6, ZF + 2.66, M.windowYellow);            // its window
+  // ---------- two-tier yellow block over the entrance, windows all the way across ----------
+  put(-10.5, 7.4, 4.4, 7.6, ZF - 1, ZF + 4.2, M.yellowPanel);                // lower box: sticks out furthest; its underside is the canopy
+  put(-10.5, 7.4, 7.6, 12.2, ZF - 1, ZF + 2.6, M.yellowPanel);               // upper box
+  put(-10.0, 6.9, 5.0, 7.0, ZF + 4.2, ZF + 4.26, M.winLower);                // window bands, front
+  put(-10.0, 6.9, 8.2, 11.6, ZF + 2.6, ZF + 2.66, M.winUpper);
+  put(-10.56, -10.5, 5.0, 7.0, ZF - 0.6, ZF + 3.8, M.winLower);              // and down the left side
+  put(-10.56, -10.5, 8.2, 11.6, ZF - 0.6, ZF + 2.2, M.winUpper);
   const col = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 4.4, 16), M.blue);
   col.position.set(-9.6, 2.2, ZF + 3.5);                                     // blue column under the canopy
   campus.add(col);
+
+  // railings along the front of every roof
+  railing(-34, -10.5, 12.5, ZF + 0.2);
+  railing(-10.5, 7.4, 12.2, ZF + 2.4);
+  railing(13.6, 44, 11.5, ZF + 0.2);
 
   // ---------- glass stair tower with thick yellow bands ----------
   put(8.3, 13.6, 0, 1.8, ZF - 1, ZF + 1.2, M.brick);
