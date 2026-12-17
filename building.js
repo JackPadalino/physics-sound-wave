@@ -249,15 +249,17 @@ export function addCampus(scene, renderer, ground, grid) {
 
   // ---------- the big blue wall: blue glass whose top slopes up from left to right ----------
   const sail = new THREE.Shape();
-  sail.moveTo(-7, 4.6); sail.lineTo(6.5, 4.6); sail.lineTo(6.5, 25); sail.lineTo(-7, 11.5); sail.closePath();
-  const sailGeo = new THREE.ExtrudeGeometry(sail, { depth: -D - 2, bevelEnabled: false });
-  sailGeo.translate(0, 0, ZB + 2);
+  // the glass starts on top of the big yellow box, so none shows beside it
+  sail.moveTo(-7, 7.6); sail.lineTo(7.4, 7.6); sail.lineTo(7.4, 25); sail.lineTo(-7, 11.5); sail.closePath();
+  const sailGeo = new THREE.ExtrudeGeometry(sail, { depth: -D, bevelEnabled: false });
+  sailGeo.translate(0, 0, ZB);
   campus.add(withWorldUV(new THREE.Mesh(sailGeo, M.blueGlass)));
-  put(6.5, 8.3, 0, 25.6, ZB + 2, ZF + 1.0, M.blue);                          // solid bright-blue strip down its right edge
+  put(7.4, 8.3, 0, 25.6, ZB, ZF + 1.0, M.blue);                              // skinny dark-blue slab, front to back of the building
+  put(-7, 7.4, 4.6, 7.6, ZB, ZF - 1, roofed(M.metal));                       // wall behind the big yellow box
 
   // ---------- entrance: four yellow doors in a dark hall, brick to the right ----------
   put(-7, 1.8, 0, 4.6, ZB, ZF - 2.5, M.recess);
-  put(1.8, 6.5, 0, 4.6, ZB, ZF, M.brick);
+  put(1.8, 7.4, 0, 4.6, ZB, ZF, M.brick);
   put(-6.2, 1.2, 0, 3.0, ZF - 2.6, ZF - 2.45, M.yellow);                     // door frames
   for (let i = 0; i < 4; i++) {
     const x = -6.0 + i * 1.8;
@@ -266,7 +268,7 @@ export function addCampus(scene, renderer, ground, grid) {
   }
 
   // ---------- two-tier yellow block over the entrance ----------
-  put(-10.5, 2.0, 4.4, 7.6, ZF - 1, ZF + 4.2, M.yellowPanel);                // lower box: sticks out furthest, its underside is the canopy
+  put(-10.5, 7.4, 4.4, 7.6, ZF - 1, ZF + 4.2, M.yellowPanel);                // lower box: runs to the blue slab, sticks out furthest; its underside is the canopy
   put(-10.5, 0.5, 7.6, 12.2, ZF - 1, ZF + 2.6, M.yellowPanel);               // upper box
   put(-4.4, 0.1, 8.3, 11.6, ZF + 2.6, ZF + 2.66, M.windowYellow);            // its window
   const col = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 4.4, 16), M.blue);
