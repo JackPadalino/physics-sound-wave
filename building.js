@@ -222,8 +222,6 @@ export function addCampus(scene, renderer, ground, grid) {
     darkGlass: new THREE.MeshStandardMaterial({ color: 0x1c2a3c, roughness: 0.1, metalness: 0.4, envMap: env }),
     stone: new THREE.MeshStandardMaterial({ color: 0xcfc8ba, roughness: 0.85 }),
     red: new THREE.MeshStandardMaterial({ color: 0xff3020, emissive: 0xff2010, emissiveIntensity: 2 }),
-    bark: new THREE.MeshStandardMaterial({ color: 0x4a3a2c, roughness: 1 }),
-    leaves: new THREE.MeshStandardMaterial({ color: 0x2f5f2a, roughness: 1, flatShading: true }),
   };
   const D = -18;                 // building depth
   const ZB = ZF + D;             // back wall
@@ -309,19 +307,6 @@ export function addCampus(scene, renderer, ground, grid) {
   const bollards = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.12, 0.9, 12), M.white, bx.length);
   bx.forEach((x, i) => bollards.setMatrixAt(i, new THREE.Matrix4().makeTranslation(x, 0.45, ZF + 8.6)));
   campus.add(bollards);
-
-  // ---------- a few trees off to the right ----------
-  for (const [x, z, s] of [[38, -25, 1.1], [43, -21, 0.9], [-44, -23, 1]]) {
-    const t = new THREE.Group();
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18 * s, 0.25 * s, 3.5 * s, 8), M.bark);
-    trunk.position.y = 1.75 * s; t.add(trunk);
-    for (const [dx, dy, dz, r] of [[0, 4.6, 0, 2.0], [1.1, 4.0, 0.4, 1.5], [-1.0, 4.2, -0.3, 1.6], [0.2, 5.6, 0.2, 1.4]]) {
-      const b = new THREE.Mesh(new THREE.IcosahedronGeometry(r * s, 1), M.leaves);
-      b.position.set(dx * s, dy * s, dz * s); t.add(b);
-    }
-    t.position.set(x, 0, z);
-    campus.add(t);
-  }
 
   return campus;
 }
