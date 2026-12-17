@@ -64,6 +64,10 @@
   .toggle input:checked + .sw { background: var(--accent); }
   .toggle input:checked + .sw::after { transform: translateX(16px); background: #fff; }
   .toggle.big { font-weight: 600; font-size: 15px; }
+  .pickRow { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); padding: 2px 0 4px; }
+  .pickRow[hidden] { display: none; }
+  .pickRow button { background: #26344d; color: #dbe4f2; border: none; border-radius: 6px; padding: 4px 9px; font-size: 12px; cursor: pointer; }
+  .pickRow button:disabled { opacity: 0.4; cursor: default; }
 
   .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; background: #1a2436; padding: 3px; border-radius: 9px; }
   .seg button { background: transparent; color: var(--muted); border: none; padding: 7px 2px; font-size: 12px; border-radius: 7px; cursor: pointer; }
@@ -114,6 +118,7 @@
   </div>
   <div class="section">
     <label class="toggle big">Air particles <input type="checkbox" id="tParticles"><span class="sw"></span></label>
+    <div class="pickRow" id="pickRow" hidden><span>Click a dot to follow it</span><button id="clearPicks" disabled>Clear</button></div>
     <label class="toggle big">Wave bubble <input type="checkbox" id="tBubble"><span class="sw"></span></label>
   </div>
   <div id="panelBody">
@@ -811,8 +816,161 @@ function autoClap() {
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) startClap(); }
 });
+// ---------------------------------------------------------------------------
+// Follow a particle: click a dot to highlight it. A coloured dot rides along with that bit of
+// air, and a faint ring stays at the spot it started from, so students can see the particle
+// only moves back and forth while the wave passes; it doesn't travel with the wave.
+// ---------------------------------------------------------------------------
+const PICK_COLORS = [0xff7a1a, 0xff3fd0, 0x5dff4a, 0xff3b3b, 0x3ad8ff, 0xffe14a];
+let picks = [];                                     // { i: particle index, color }
+const pickGroup = new THREE.Group();
+scene.add(pickGroup);
+// the dot uses the same vertex shader as the air, so it moves exactly like the particle it marks
+const pickVS = particleVS
+  .replace(/gl_PointSize = [^;]*;/, 'gl_PointSize = uSize * uPx;')
+  .replace('attribute float edge;', 'attribute float edge;\n  attribute vec3 pickColor;\n  varying vec3 vPick;')
+  .replace('vEdge = edge;', 'vEdge = edge; vPick = pickColor;');
+const pickDotMat = new THREE.ShaderMaterial({
+  uniforms: { ...shared, uSize: { value: 10 } },
+  vertexShader: pickVS,
+  fragmentShader: /* glsl */`
+    varying vec3 vPick;
+    void main() {
+      float d = length(gl_PointCoord - 0.5);
+      if (d > 0.5) discard;
+      vec3 col = mix(vPick, vec3(1.0), smoothstep(0.30, 0.40, d));   // white outline
+      gl_FragColor = vec4(col, smoothstep(0.5, 0.44, d));
+    }`,
+  transparent: true, depthTest: false, depthWrite: false,
+});
+const pickHomeMat = new THREE.ShaderMaterial({
+  uniforms: { uSize: { value: 22 }, uPx: shared.uPx },
+  vertexShader: /* glsl */`
+    uniform float uSize, uPx;
+    attribute vec3 pickColor;
+    varying vec3 vPick;
+    void main() {
+      vPick = pickColor;
+      gl_PointSize = uSize * uPx;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }`,
+  fragmentShader: /* glsl */`
+    varying vec3 vPick;
+    void main() {
+      float d = length(gl_PointCoord - 0.5);
+      float a = smoothstep(0.34, 0.40, d) * smoothstep(0.5, 0.45, d);   // thin ring
+      if (a < 0.01) discard;
+      gl_FragColor = vec4(vPick, 0.75 * a);
+    }`,
+  transparent: true, depthTest: false, depthWrite: false,
+});
+const pickHomes = new THREE.Points(new THREE.BufferGeometry(), pickHomeMat);
+const pickDots = new THREE.Points(new THREE.BufferGeometry(), pickDotMat);
+for (const o of [pickHomes, pickDots]) { o.frustumCulled = false; o.renderOrder = 10; pickGroup.add(o); }
+pickDots.renderOrder = 11;
+
+function updatePicks() {
+  const n = picks.length, src = air.geometry.attributes;
+  const pos = new Float32Array(3 * n), seed = new Float32Array(n), edge = new Float32Array(n).fill(1), col = new Float32Array(3 * n);
+  picks.forEach((pk, k) => {
+    pos.set(src.position.array.subarray(3 * pk.i, 3 * pk.i + 3), 3 * k);
+    seed[k] = src.seed.array[pk.i];
+    const c = new THREE.Color(pk.color); col.set([c.r, c.g, c.b], 3 * k);
+  });
+  for (const o of [pickHomes, pickDots]) {
+    o.geometry.dispose();
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('seed', new THREE.BufferAttribute(seed, 1));
+    g.setAttribute('edge', new THREE.BufferAttribute(edge, 1));
+    g.setAttribute('pickColor', new THREE.BufferAttribute(col, 3));
+    o.geometry = g;
+  }
+  $('clearPicks').disabled = n === 0;
+}
+function clearPicks() { picks = []; updatePicks(); }
+$('clearPicks').addEventListener('click', clearPicks);
+
+// The same wave displacement the vertex shader computes, so we know where every dot is right now.
+const GPI = 0.7265625 * Math.PI;
+const Gw = (t) => t - (35 * t + 28 * Math.sin(2 * t) + 7 * Math.sin(4 * t) + 1.3333333 * Math.sin(6 * t) + 0.125 * Math.sin(8 * t)) / 128;
+function cycleU(x) {
+  const W = WAVE.compW, W2 = WAVE.lambda - W;
+  return x < W ? W / Math.PI * Gw(Math.PI * x / W) : W / Math.PI * (GPI - Gw(Math.PI * (x - W) / W2));
+}
+function pulseU(s) {
+  const x = -s;
+  if (x < 0 || x >= WAVE.len) return 0;
+  const k = Math.floor(x / WAVE.lambda);
+  return (1 - 0.06 * k) * cycleU(x - k * WAVE.lambda);
+}
+function dispAt(r, fronts) {
+  let u = 0;
+  for (const f of fronts) u += pulseU(r - f);
+  return u * Math.min(shared.uAmp.value * 25 / (25 + r) * (1 - smoothstep(11, WAVE.maxR, r)), 0.95);
+}
+
+function pickAt(clientX, clientY, only = null) {   // only: check just these particle indices
+  const rect = renderer.domElement.getBoundingClientRect();
+  const mx = clientX - rect.left, my = clientY - rect.top, W = rect.width, H = rect.height;
+  camera.updateMatrixWorld();
+  const m = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).elements;
+  const A = air.geometry.attributes, P = A.position.array, S = A.seed.array, E = A.edge.array;
+  const n = Math.min(air.geometry.drawRange.count, P.length / 3);
+  const fronts = shared.uClaps.value.filter((t0) => t0 >= 0).map((t0) => WAVE.c * (shared.uTime.value - t0));
+  const dr = shared.uDrift.value, R2 = 14 * 14;          // pick within 14 px of the click
+  let best = -1, bestScore = Infinity;
+  const count = only ? only.length : n;
+  for (let k = 0; k < count; k++) {
+    const i = only ? only[k] : k;
+    if (E[i] < 0.3) continue;                           // too faint to see
+    let x = P[3 * i], y = P[3 * i + 1], z = P[3 * i + 2];
+    if (fronts.length) {
+      const dx = x - SRC.x, dy = y - SRC.y, dz = z - SRC.z;
+      const r = Math.max(Math.sqrt(dx * dx + dy * dy + dz * dz), 1e-4), u = dispAt(r, fronts) / r;
+      x += dx * u; y += dy * u; z += dz * u;
+    }
+    const sd = S[i];
+    x += 0.012 * Math.sin(dr * 7.3 + sd * 61); y += 0.012 * Math.sin(dr * 6.1 + sd * 23); z += 0.012 * Math.sin(dr * 8.9 + sd * 97);
+    const w = m[3] * x + m[7] * y + m[11] * z + m[15];
+    if (w < (firstPerson ? 0.6 : 0.05)) continue;       // behind the camera (or faded out right in front of the eyes)
+    const px = ((m[0] * x + m[4] * y + m[8] * z + m[12]) / w * 0.5 + 0.5) * W;
+    const py = (0.5 - (m[1] * x + m[5] * y + m[9] * z + m[13]) / w * 0.5) * H;
+    const d2 = (px - mx) * (px - mx) + (py - my) * (py - my);
+    if (d2 > R2) continue;
+    const score = Math.sqrt(d2) + 0.4 * w;              // nearest to the click, then nearest to the camera
+    if (score < bestScore) { bestScore = score; best = i; }
+  }
+  return best;
+}
+function togglePick(i) {
+  const at = picks.findIndex((pk) => pk.i === i);
+  if (at >= 0) picks.splice(at, 1);                     // clicking a followed dot again lets it go
+  else {
+    if (picks.length >= PICK_COLORS.length) picks.shift();
+    const used = new Set(picks.map((pk) => pk.color));
+    picks.push({ i, color: PICK_COLORS.find((c) => !used.has(c)) });
+  }
+  updatePicks();
+}
+// a click (not a drag to rotate) on a dot picks it
+let down = null;
+renderer.domElement.addEventListener('pointerdown', (e) => { if (e.button === 0) down = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+renderer.domElement.addEventListener('pointerup', (e) => {
+  if (!down || e.button !== 0) return;
+  const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y), quick = performance.now() - down.t < 500;
+  down = null;
+  if (moved > 5 || !quick || !air.visible) return;
+  // a click on an existing highlighted dot always releases it, even if a plain dot is nearer the mouse
+  let hit = picks.length ? pickAt(e.clientX, e.clientY, picks.map((pk) => pk.i)) : -1;
+  if (hit < 0) hit = pickAt(e.clientX, e.clientY);
+  if (hit >= 0) togglePick(hit);
+});
+
 const tBubble = $('tBubble');
 function syncToggles() {
+  pickGroup.visible = ui.particles.checked;
+  $('pickRow').hidden = !ui.particles.checked;
   air.visible = ui.particles.checked;
   ui.seg.classList.toggle('disabled', !ui.particles.checked && !tBubble.checked);   // views work for both
   bubbles.visible = tBubble.checked;
@@ -842,6 +1000,7 @@ ui.seg.addEventListener('click', (e) => {
   for (const b of ui.seg.children) b.classList.toggle('on', b === btn);
   air.geometry.dispose();
   air.geometry = buildAir(mode);
+  clearPicks();                      // a new view has different particles
   applyDensity();
   shared.uWedge.value = mode === 'volume' && !firstPerson ? 1 : 0;
   airMat.uniforms.uSize.value = MODES[mode].size;
