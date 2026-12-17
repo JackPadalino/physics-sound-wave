@@ -1,6 +1,6 @@
 // A school entrance behind the clapping figure, modelled loosely on a modern campus:
-// a huge blue wall whose top slopes up to the right, a yellow box cantilevered over the
-// glass entrance on a canopy, a glass stair tower with yellow bands, and silver
+// a two-tier yellow block cantilevered over the glass entrance on a canopy, a skinny
+// dark-blue slab, a glass stair tower with yellow bands, and silver
 // metal-panel wings on a brick base either side, facing a paved plaza.
 // Everything is simple boxes with painted (canvas) textures, so there are no image files.
 import * as THREE from 'three';
@@ -101,13 +101,6 @@ const TEX = {
     g.fillStyle = '#f4d22a'; g.fillRect(0, h - 26, w, 26);
     g.fillStyle = '#5d6670';
     for (const x of [0, w / 4, w / 2, 3 * w / 4]) g.fillRect(x - 1.5, 0, 3, h - 26);
-  }),
-  // 3 m × 3 m of pale blue reflective glass
-  blueGlassWall: () => canvasTex(256, 256, (g, w, h) => {
-    const grd = g.createLinearGradient(0, 0, w * 0.3, h);
-    grd.addColorStop(0, '#8fc3f2'); grd.addColorStop(1, '#3f8fdc');
-    g.fillStyle = grd; g.fillRect(0, 0, w, h);
-    g.fillStyle = 'rgba(30,80,150,0.6)'; g.fillRect(0, 0, w, 2); g.fillRect(0, 0, 2, h); g.fillRect(w / 2, 0, 2, h);
   }),
   // 3 m × 2.4 m of window with yellow frames
   windowYellow: () => canvasTex(256, 205, (g, w, h) => {
@@ -216,7 +209,6 @@ export function addCampus(scene, renderer, ground, grid) {
     blue: texMat(TEX.bluePanel, 3, 3, { roughness: 0.35, metalness: 0.25, envMap: env, envMapIntensity: 0.5 }),
     yellowPanel: texMat(TEX.yellowPanel, 3, 1.5, { roughness: 0.45, emissive: 0xf4d22a, emissiveIntensity: 0.45 }),
     stair: texMat(TEX.stair, 5.3, 1.6, { roughness: 0.15, metalness: 0.25, envMap: env }, 8.3, 3.4),
-    blueGlass: texMat(TEX.blueGlassWall, 3, 3, { roughness: 0.08, metalness: 0.45, envMap: env }),
     windowYellow: texMat(TEX.windowYellow, 3, 2.4, { roughness: 0.15, metalness: 0.2, envMap: env }),
     doorGlass: new THREE.MeshStandardMaterial({ color: 0x3a4a5c, roughness: 0.1, metalness: 0.3 }),
     pavers: texMat(TEX.pavers, 1, 1, { roughness: 0.9 }),
@@ -247,15 +239,9 @@ export function addCampus(scene, renderer, ground, grid) {
   for (let i = 0; i < 19; i++) posts.setMatrixAt(i, new THREE.Matrix4().makeTranslation(-34 + i * 1.5, 12.8, ZF + 0.2));
   campus.add(posts);
 
-  // ---------- the big blue wall: blue glass whose top slopes up from left to right ----------
-  const sail = new THREE.Shape();
-  // the glass starts on top of the big yellow box, so none shows beside it
-  sail.moveTo(-7, 7.6); sail.lineTo(7.4, 7.6); sail.lineTo(7.4, 25); sail.lineTo(-7, 11.5); sail.closePath();
-  const sailGeo = new THREE.ExtrudeGeometry(sail, { depth: -D, bevelEnabled: false });
-  sailGeo.translate(0, 0, ZB);
-  campus.add(withWorldUV(new THREE.Mesh(sailGeo, M.blueGlass)));
+  // ---------- skinny dark-blue slab between the yellow block and the stair tower ----------
   put(7.4, 8.3, 0, 25.6, ZB, ZF + 1.0, M.blue);                              // skinny dark-blue slab, front to back of the building
-  put(-7, 7.4, 4.6, 7.6, ZB, ZF - 1, roofed(M.metal));                       // wall behind the big yellow box
+  put(-7, 7.4, 4.6, 12.2, ZB, ZF - 1, roofed(M.metal));                      // building behind the yellow block
 
   // ---------- entrance: four yellow doors in a dark hall, brick to the right ----------
   put(-7, 1.8, 0, 4.6, ZB, ZF - 2.5, M.recess);
@@ -269,7 +255,7 @@ export function addCampus(scene, renderer, ground, grid) {
 
   // ---------- two-tier yellow block over the entrance ----------
   put(-10.5, 7.4, 4.4, 7.6, ZF - 1, ZF + 4.2, M.yellowPanel);                // lower box: runs to the blue slab, sticks out furthest; its underside is the canopy
-  put(-10.5, 0.5, 7.6, 12.2, ZF - 1, ZF + 2.6, M.yellowPanel);               // upper box
+  put(-10.5, 7.4, 7.6, 12.2, ZF - 1, ZF + 2.6, M.yellowPanel);               // upper box, also runs to the blue slab
   put(-4.4, 0.1, 8.3, 11.6, ZF + 2.6, ZF + 2.66, M.windowYellow);            // its window
   const col = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 4.4, 16), M.blue);
   col.position.set(-9.6, 2.2, ZF + 3.5);                                     // blue column under the canopy
