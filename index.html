@@ -130,8 +130,6 @@
       <input type="range" id="speed" min="0" max="1" step="0.05" value="0.6"></label>
     <label class="slider"><div class="lbl"><span>Volume</span><span id="loudVal"></span></div>
       <input type="range" id="loud" min="0.2" max="1" step="0.01" value="0.63"></label>
-    <label class="slider"><div class="lbl"><span>Air density</span><span id="densVal"></span></div>
-      <input type="range" id="dens" min="0.05" max="1" step="0.01" value="0.5"></label>
   </div>
 
   <div class="section legend">
@@ -555,9 +553,10 @@ const MODES = {
   volume:     { size: 3.2, alpha: 0.9 },
 };
 
-// Built at MAX_DENSITY × the normal particle count, in random order, so the
-// density slider can show any fraction of them and the air thins out evenly.
+// Built at MAX_DENSITY × the normal particle count, in random order; only AIR_DENSITY of
+// them are drawn, so the air is thinned out evenly. (Fixed at 50% — there is no slider.)
 const MAX_DENSITY = 2;
+const AIR_DENSITY = 0.5;
 // Air fills the whole view. Inside each view's original boundary particles are fully opaque;
 // beyond it they fade out gradually over FADE_W metres.
 const FADE_W = 7;
@@ -614,11 +613,12 @@ function buildAir(mode) {
 }
 function applyDensity() {
   const total = air.geometry.attributes.position.count;
-  air.geometry.setDrawRange(0, Math.round(total * +ui.dens.value));
+  air.geometry.setDrawRange(0, Math.round(total * AIR_DENSITY));
 }
 
 const air = new THREE.Points(buildAir('volume'), airMat);   // starts in Full 3D
 scene.add(air);
+applyDensity();
 
 // ---------------------------------------------------------------------------
 // Wave bubble: an alternative to the particles. Each clap's compression band is drawn
@@ -731,7 +731,7 @@ function updateBubbles() {
 // ---------------------------------------------------------------------------
 const $ = (id) => document.getElementById(id);
 const ui = {
-  particles: $('tParticles'), dens: $('dens'), densVal: $('densVal'),
+  particles: $('tParticles'),
   real: $('tReal'), speedRow: $('speedRow'),
   speed: $('speed'), loud: $('loud'), speedVal: $('speedVal'), loudVal: $('loudVal'), seg: $('modeSeg'),
 };
@@ -825,8 +825,6 @@ function syncSliders() {
   const sp = +ui.speed.value;
   ui.speedVal.textContent = sp === 0 ? 'paused' : `${sp.toFixed(2)}×`;
   ui.loudVal.textContent = `${Math.round(+ui.loud.value * 100)}%`;
-  ui.densVal.textContent = `${Math.round(+ui.dens.value * 100)}%`;
-  applyDensity();
   shared.uAmp.value = WAVE.strain * 1.6 * +ui.loud.value;   // 100% volume = the old 160% loudness
 }
 ui.speed.addEventListener('input', syncSliders);
@@ -834,7 +832,6 @@ function syncReal() { ui.speedRow.classList.toggle('off', ui.real.checked); }
 ui.real.addEventListener('change', syncReal);
 syncReal();
 ui.loud.addEventListener('input', syncSliders);
-ui.dens.addEventListener('input', syncSliders);
 syncSliders();
 
 ui.seg.addEventListener('click', (e) => {
