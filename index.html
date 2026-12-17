@@ -151,6 +151,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { addCampus } from './building.js';
 
 // ---------------------------------------------------------------------------
 // Wave model
@@ -216,6 +217,7 @@ grid.position.y = 0.002;
 grid.material.transparent = true;
 grid.material.opacity = 0.6;
 scene.add(grid);
+addCampus(scene, renderer, ground, grid);   // school building behind the figure (test)
 
 // ---------------------------------------------------------------------------
 // Human figure: an artist's wooden mannequin (all one colour, smooth segments, ball joints).
