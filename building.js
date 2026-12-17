@@ -248,7 +248,7 @@ export function addCampus(scene, renderer, ground, grid) {
   for (let x = -32; x <= -14; x += 4.5) put(x, x + 1.4, 1.2, 2.6, ZF, ZF + 0.05, M.darkGlass);
 
   // ---------- skinny dark-blue slab between the yellow block and the stair tower ----------
-  put(7.4, 8.3, 0, 25.6, ZB, ZF + 1.0, M.blue);                              // skinny dark-blue slab, front to back of the building
+  put(7.4, 8.3, 0, 25.6, ZB, ZF + 9, M.blue);                                // skinny dark-blue slab, from the back of the building to the edge of the pavement
   put(-10.5, 7.4, 4.4, 12.2, ZB, ZF - 1, [M.metal, M.metal, M.roof, M.recess, M.metal, M.metal]);  // building behind the yellow block
 
   // ---------- entrance: brick piers either side, four yellow doors set back between them ----------
@@ -300,8 +300,9 @@ export function addCampus(scene, renderer, ground, grid) {
     put(x0, x1, 0, 0.45, ZF + 0.4, ZF + 1.8, M.stone);                        // planter
     put(x0 + 0.15, x1 - 0.15, 0.45, 1.15, ZF + 0.55, ZF + 1.65, M.hedge);
   }
-  const bollards = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.12, 0.9, 12), M.white, 9);
-  for (let i = 0; i < 9; i++) bollards.setMatrixAt(i, new THREE.Matrix4().makeTranslation(-10 + i * 2.6, 0.45, ZF + 8.6));
+  const bx = [-10, -7.4, -4.8, -2.2, 0.4, 3.0, 5.6, 10.0, 12.6];            // none where the blue slab meets the curb
+  const bollards = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.12, 0.9, 12), M.white, bx.length);
+  bx.forEach((x, i) => bollards.setMatrixAt(i, new THREE.Matrix4().makeTranslation(x, 0.45, ZF + 8.6)));
   campus.add(bollards);
 
   // ---------- a few trees off to the right ----------
