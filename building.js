@@ -1,0 +1,261 @@
+// A school building behind the clapping figure, modelled loosely on a modern campus:
+// a glass tower with yellow frames and a blue glass fin on the left, a long silver
+// metal-panel block with a ribbon window in the middle, a bright green block with a
+// yellow-framed glass wall on the right, all on a brick base, facing a parking lot.
+// Everything is simple boxes with painted (canvas) textures, so there are no image files.
+import * as THREE from 'three';
+
+const ZF = -28;          // front wall of the building (the figure stands at z = 0, facing +z)
+
+// ---------- painted textures ----------
+function canvasTex(w, h, draw) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+const rnd = (a, b) => a + Math.random() * (b - a);
+function noise(g, w, h, n, alpha, light) {
+  for (let i = 0; i < n; i++) {
+    g.fillStyle = `rgba(${light ? '255,255,255' : '0,0,0'},${rnd(0, alpha)})`;
+    g.fillRect(Math.random() * w, Math.random() * h, rnd(1, 3), rnd(1, 3));
+  }
+}
+
+const TEX = {
+  // 2 m × 1 m of running-bond brick
+  brick: () => canvasTex(512, 256, (g, w, h) => {
+    g.fillStyle = '#b3a596'; g.fillRect(0, 0, w, h);
+    const cols = ['#8e3b2e', '#9c4532', '#7d3428', '#a3503a', '#88402f'];
+    const bw = w / 10, bh = h / 15;
+    for (let r = 0; r < 15; r++) for (let i = -1; i < 11; i++) {
+      g.fillStyle = cols[(Math.random() * cols.length) | 0];
+      g.fillRect(i * bw + (r % 2) * bw / 2 + 1.5, r * bh + 1.5, bw - 3, bh - 3);
+    }
+    noise(g, w, h, 3000, 0.15, false);
+  }),
+  // 3 m × 3 m of silver metal panels, 0.75 m tall, staggered seams
+  metal: () => canvasTex(256, 256, (g, w, h) => {
+    const rh = h / 4;
+    for (let r = 0; r < 4; r++) {
+      const k = rnd(-8, 8) | 0;
+      g.fillStyle = `rgb(${200 + k},${203 + k},${208 + k})`; g.fillRect(0, r * rh, w, rh);
+      const grd = g.createLinearGradient(0, r * rh, 0, (r + 1) * rh);
+      grd.addColorStop(0, 'rgba(255,255,255,0.12)'); grd.addColorStop(1, 'rgba(0,0,0,0.08)');
+      g.fillStyle = grd; g.fillRect(0, r * rh, w, rh);
+      g.fillStyle = '#8f949c'; g.fillRect(0, r * rh, w, 2);
+      const off = (r % 2) * w / 4;
+      for (const x of [off, off + w / 2]) g.fillRect(x, r * rh, 2, rh);
+    }
+    noise(g, w, h, 600, 0.05, false);
+  }),
+  // 3 m wide × 3.6 m floor of curtain-wall glass: yellow mullions and a yellow spandrel band
+  glassYellow: () => canvasTex(256, 320, (g, w, h) => {
+    const grd = g.createLinearGradient(0, 0, 0, h);
+    grd.addColorStop(0, '#9cc0e2'); grd.addColorStop(0.45, '#4f7fb0'); grd.addColorStop(1, '#2c5482');
+    g.fillStyle = grd; g.fillRect(0, 0, w, h);
+    g.fillStyle = 'rgba(255,240,200,0.10)';                 // a hint of lit rooms behind
+    for (let i = 0; i < 3; i++) g.fillRect(rnd(0, w - 60), rnd(60, h - 90), rnd(30, 80), rnd(15, 40));
+    const sp = h * 0.15, mw = 7;
+    g.fillStyle = '#f0c22e';
+    g.fillRect(0, h - sp, w, sp);                            // spandrel
+    g.fillRect(0, 0, mw, h); g.fillRect(w / 2 - mw / 2, 0, mw, h);
+    g.fillRect(0, (h - sp) / 2 - 2, w, 4);                   // transom
+    g.fillStyle = 'rgba(0,0,0,0.18)'; g.fillRect(0, h - sp, w, 3);
+  }),
+  // 1.2 m grid of blue glass for the fin
+  blueGlass: () => canvasTex(128, 128, (g, w, h) => {
+    const grd = g.createLinearGradient(0, 0, w, h);
+    grd.addColorStop(0, '#3f8ae6'); grd.addColorStop(1, '#1d56b8');
+    g.fillStyle = grd; g.fillRect(0, 0, w, h);
+    g.fillStyle = 'rgba(200,225,255,0.55)'; g.fillRect(0, 0, w, 3); g.fillRect(0, 0, 3, h);
+  }),
+  // 3 m × 2.1 m of dark ribbon window
+  ribbon: () => canvasTex(256, 180, (g, w, h) => {
+    const grd = g.createLinearGradient(0, 0, 0, h);
+    grd.addColorStop(0, '#5b7da3'); grd.addColorStop(0.5, '#2c4564'); grd.addColorStop(1, '#1b2d44');
+    g.fillStyle = grd; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#9aa1aa'; g.fillRect(0, 0, 4, h); g.fillRect(w / 2 - 2, 0, 4, h);
+    g.fillRect(0, 0, w, 5); g.fillRect(0, h - 5, w, 5);
+  }),
+  // 3 m × 3 m of bright green cladding
+  green: () => canvasTex(256, 256, (g, w, h) => {
+    g.fillStyle = '#76cc35'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#5fae29'; g.fillRect(0, 0, w, 2); g.fillRect(0, h / 2, w, 2); g.fillRect(0, 0, 2, h);
+    noise(g, w, h, 500, 0.05, true);
+  }),
+  // 4 m × 4 m of asphalt
+  asphalt: () => canvasTex(512, 512, (g, w, h) => {
+    g.fillStyle = '#26292f'; g.fillRect(0, 0, w, h);
+    const img = g.getImageData(0, 0, w, h), d = img.data;      // fine, even grain (no blotches when it tiles)
+    for (let i = 0; i < d.length; i += 4) { const k = (Math.random() - 0.5) * 14; d[i] += k; d[i + 1] += k; d[i + 2] += k; }
+    g.putImageData(img, 0, 0);
+  }),
+  // 2 m × 2 m concrete paving slab
+  concrete: () => canvasTex(256, 256, (g, w, h) => {
+    g.fillStyle = '#9d9b94'; g.fillRect(0, 0, w, h);
+    noise(g, w, h, 3000, 0.12, false); noise(g, w, h, 1500, 0.12, true);
+    g.fillStyle = '#7d7b75'; g.fillRect(0, 0, w, 3); g.fillRect(0, 0, 3, h);
+  }),
+  hedge: () => canvasTex(128, 128, (g, w, h) => {
+    g.fillStyle = '#2d5a26'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 900; i++) {
+      g.fillStyle = Math.random() < 0.5 ? 'rgba(90,150,60,0.5)' : 'rgba(10,30,10,0.5)';
+      g.beginPath(); g.arc(Math.random() * w, Math.random() * h, rnd(1, 3), 0, 7); g.fill();
+    }
+  }),
+};
+
+// A material whose texture covers tileW × tileH metres; offX/offY (metres) line the pattern up with an edge.
+function texMat(make, tileW, tileH, props = {}, offX = 0, offY = 0) {
+  const map = make();
+  map.repeat.set(1 / tileW, 1 / tileH);
+  map.offset.set(-offX / tileW, -offY / tileH);
+  return new THREE.MeshStandardMaterial({ map, roughness: 0.8, metalness: 0, ...props });
+}
+
+// A box from min/max corners, with UVs in world metres so textures tile at true size and line up across boxes.
+function box(x0, x1, y0, y1, z0, z1, mat) {
+  const geo = new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0);
+  geo.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+  const p = geo.attributes.position, n = geo.attributes.normal, uv = geo.attributes.uv;
+  for (let i = 0; i < p.count; i++) {
+    const ax = Math.abs(n.getX(i)), ay = Math.abs(n.getY(i));
+    if (ax > 0.5) uv.setXY(i, p.getZ(i) * -Math.sign(n.getX(i)), p.getY(i));
+    else if (ay > 0.5) uv.setXY(i, p.getX(i), p.getZ(i));
+    else uv.setXY(i, p.getX(i) * Math.sign(n.getZ(i)), p.getY(i));
+  }
+  return new THREE.Mesh(geo, mat);
+}
+
+export function addCampus(scene, renderer, ground, grid) {
+  const campus = new THREE.Group();
+  campus.name = 'campus';
+  scene.add(campus);
+  const put = (...a) => { const m = box(...a); m.receiveShadow = true; campus.add(m); return m; };
+
+  // ---------- sky, fog and a reflection map for the glass ----------
+  const SKY_TOP = new THREE.Color(0x0c2552), SKY_HORIZON = new THREE.Color(0x46709f);
+  scene.background = SKY_HORIZON.clone();
+  scene.fog.color.copy(SKY_HORIZON);
+  const sky = new THREE.Mesh(
+    new THREE.SphereGeometry(170, 32, 16),
+    new THREE.ShaderMaterial({
+      uniforms: { top: { value: SKY_TOP }, horizon: { value: SKY_HORIZON } },
+      vertexShader: `varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+      fragmentShader: `uniform vec3 top, horizon; varying vec3 vP;
+        void main(){ float h = clamp(normalize(vP).y, 0.0, 1.0); gl_FragColor = vec4(mix(horizon, top, pow(h, 0.55)), 1.0); }`,
+      side: THREE.BackSide, depthWrite: false, fog: false,
+    })
+  );
+  sky.renderOrder = -1;
+  campus.add(sky);
+
+  const envTex = canvasTex(512, 256, (g, w, h) => {
+    const grd = g.createLinearGradient(0, 0, 0, h);
+    grd.addColorStop(0, '#1a3a70'); grd.addColorStop(0.47, '#9fc3e8'); grd.addColorStop(0.5, '#c9d4dc');
+    grd.addColorStop(0.53, '#4a4c50'); grd.addColorStop(1, '#202226');
+    g.fillStyle = grd; g.fillRect(0, 0, w, h);
+  });
+  envTex.mapping = THREE.EquirectangularReflectionMapping;
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const env = pmrem.fromEquirectangular(envTex).texture;
+  pmrem.dispose();
+
+  // ---------- the ground becomes a parking lot ----------
+  ground.material = texMat(TEX.asphalt, 4, 4, { roughness: 0.95 });
+  grid.material.opacity = 0.35;
+
+  // ---------- materials ----------
+  const M = {
+    brick: texMat(TEX.brick, 2, 1),
+    metal: texMat(TEX.metal, 3, 3, { roughness: 0.45, metalness: 0.35, envMap: env, envMapIntensity: 0.6 }),
+    glassTower: texMat(TEX.glassYellow, 3, 3.6, { roughness: 0.15, metalness: 0.25, envMap: env }, 0, 4.5),
+    glassGreen: texMat(TEX.glassYellow, 1.8, 2.75, { roughness: 0.15, metalness: 0.25, envMap: env }, 20, 4.5),
+    blue: texMat(TEX.blueGlass, 1.2, 1.2, { roughness: 0.15, metalness: 0.2, envMap: env, transparent: true, opacity: 0.93 }),
+    ribbon: texMat(TEX.ribbon, 3, 2.1, { roughness: 0.12, metalness: 0.3, envMap: env }, 0, 7.2),
+    green: texMat(TEX.green, 3, 3, { roughness: 0.6 }),
+    concrete: texMat(TEX.concrete, 2, 2, { roughness: 0.9 }),
+    hedge: texMat(TEX.hedge, 1, 1, { roughness: 1 }),
+    yellow: new THREE.MeshStandardMaterial({ color: 0xf2c12e, roughness: 0.5 }),
+    roof: new THREE.MeshStandardMaterial({ color: 0x6d7077, roughness: 0.9 }),
+    rail: new THREE.MeshStandardMaterial({ color: 0xc8ccd2, roughness: 0.4, metalness: 0.6, envMap: env }),
+    darkGlass: new THREE.MeshStandardMaterial({ color: 0x1c2a3c, roughness: 0.1, metalness: 0.4, envMap: env }),
+    stone: new THREE.MeshStandardMaterial({ color: 0xcfc8ba, roughness: 0.85 }),
+    red: new THREE.MeshStandardMaterial({ color: 0xff3020, emissive: 0xff2010, emissiveIntensity: 2 }),
+    bark: new THREE.MeshStandardMaterial({ color: 0x4a3a2c, roughness: 1 }),
+    leaves: new THREE.MeshStandardMaterial({ color: 0x2f5f2a, roughness: 1, flatShading: true }),
+  };
+  const D = -18;                 // building depth
+  const ZB = ZF + D;             // back wall
+
+  // ---------- left: glass tower ----------
+  put(-39, -21, 0, 4.5, ZB, ZF, M.brick);
+  put(-39, -21, 4.5, 24, ZB, ZF, [M.glassTower, M.glassTower, M.roof, M.roof, M.glassTower, M.glassTower]);
+  put(-39.3, -20.7, 24, 24.5, ZB - 0.3, ZF + 0.3, M.yellow);                 // yellow roof edge
+  put(-39.3, -30, 4.5, 8.6, ZF, ZF + 0.5, M.yellow);                         // yellow panel block, lower left
+  put(-39.3, -38.8, 4.5, 24, ZF, ZF + 0.5, M.yellow);                        // yellow corner strip
+  put(-31, -16, 4.2, 4.7, ZF, ZF + 2.6, M.yellow);                           // yellow canopy over the entrance
+  put(-24.5, -20.4, 2.8, 25, ZF, ZF + 1.9, M.blue);                          // blue glass fin
+  put(-36.6, -34.4, 0, 2.7, ZF, ZF + 0.12, M.yellow);                        // entrance door frame
+  put(-36.3, -34.7, 0, 2.45, ZF, ZF + 0.16, M.darkGlass);
+
+  // ---------- middle: long silver block ----------
+  put(-21, 19, 0, 4.2, ZB, ZF, M.brick);
+  put(-21, 19, 4.2, 4.45, ZB, ZF + 0.12, M.stone);                           // stone sill between brick and metal
+  put(-21, 19, 4.45, 13, ZB, ZF, [M.metal, M.metal, M.roof, M.roof, M.metal, M.metal]);
+  put(-9, 16, 7.2, 9.3, ZF, ZF + 0.06, M.ribbon);                            // ribbon window
+  put(-21, 19, 11.25, 11.4, ZF, ZF + 0.08, new THREE.MeshStandardMaterial({ color: 0xc4d94a, roughness: 0.5 }));
+  for (let x = -17; x <= 15; x += 5) put(x, x + 1.2, 1.6, 2.8, ZF, ZF + 0.05, M.darkGlass);   // small windows in the brick
+  for (const x of [-12.5, -0.5, 11.5]) put(x, x + 0.2, 3.2, 3.4, ZF, ZF + 0.12, M.red);     // little red lights
+  // roof railing
+  put(-21, 19, 14.0, 14.06, ZF + 0.15, ZF + 0.25, M.rail);
+  put(-21, 19, 13.5, 13.54, ZF + 0.15, ZF + 0.25, M.rail);
+  const posts = new THREE.InstancedMesh(new THREE.BoxGeometry(0.05, 1, 0.05), M.rail, 27);
+  for (let i = 0; i < 27; i++) posts.setMatrixAt(i, new THREE.Matrix4().makeTranslation(-21 + i * 1.5, 13.5, ZF + 0.2));
+  campus.add(posts);
+
+  // ---------- right: green block ----------
+  put(19, 33, 0, 3.6, ZB, ZF + 0.5, M.brick);
+  put(19, 33, 3.6, 17, ZB, ZF + 0.5, [M.green, M.green, M.roof, M.roof, M.green, M.green]);
+  put(19.6, 30.4, 4.1, 16, ZF + 0.5, ZF + 0.9, M.yellow);                    // yellow frame
+  put(20.0, 30.0, 4.5, 15.6, ZF + 0.9, ZF + 0.95, M.glassGreen);             // glass wall
+  // stepped yellow edge running down to the left
+  put(17.4, 20.0, 3.5, 4.1, ZF + 0.2, ZF + 0.9, M.yellow);
+  put(15.6, 17.8, 2.8, 3.5, ZF + 0.2, ZF + 0.9, M.yellow);
+  put(31.0, 33.0, 4.1, 16.6, ZF + 0.5, ZF + 0.7, M.green);
+
+  // ---------- sidewalk, planters, parking stalls ----------
+  put(-45, 40, 0, 0.12, ZF, ZF + 4, M.concrete);
+  put(-45, 40, 0, 0.14, ZF + 4, ZF + 4.25, M.stone);                          // curb
+  for (const [x0, x1] of [[-19, -9], [-7, 3], [5, 15]]) {
+    put(x0, x1, 0, 0.5, ZF + 0.6, ZF + 2.0, M.stone);                         // planter
+    const h = put(x0 + 0.15, x1 - 0.15, 0.5, 1.25, ZF + 0.75, ZF + 1.85, M.hedge);
+    h.scale.y = 1;
+  }
+  const lineMat = new THREE.MeshBasicMaterial({ color: 0xd9d9d0 });
+  for (let x = -30; x <= 30; x += 2.7) {
+    const l = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 5), lineMat);
+    l.rotation.x = -Math.PI / 2; l.position.set(x, 0.01, ZF + 6.8);
+    campus.add(l);
+  }
+
+  // ---------- a few trees off to the right ----------
+  for (const [x, z, s] of [[38, -25, 1.1], [43, -21, 0.9], [-44, -23, 1]]) {
+    const t = new THREE.Group();
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18 * s, 0.25 * s, 3.5 * s, 8), M.bark);
+    trunk.position.y = 1.75 * s; t.add(trunk);
+    for (const [dx, dy, dz, r] of [[0, 4.6, 0, 2.0], [1.1, 4.0, 0.4, 1.5], [-1.0, 4.2, -0.3, 1.6], [0.2, 5.6, 0.2, 1.4]]) {
+      const b = new THREE.Mesh(new THREE.IcosahedronGeometry(r * s, 1), M.leaves);
+      b.position.set(dx * s, dy * s, dz * s); t.add(b);
+    }
+    t.position.set(x, 0, z);
+    campus.add(t);
+  }
+
+  return campus;
+}
