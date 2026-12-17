@@ -107,9 +107,9 @@
   <div class="section">
     <div class="section-title">Particle view</div>
     <div class="seg" id="modeSeg">
-      <button data-mode="vertical">Vertical slice</button>
-      <button data-mode="horizontal">Flat slice</button>
-      <button data-mode="volume" class="on">Full 3D</button>
+      <button data-mode="vertical">Vertical</button>
+      <button data-mode="horizontal">Horizontal</button>
+      <button data-mode="volume" class="on">Full</button>
     </div>
   </div>
   <div class="section">
@@ -119,16 +119,16 @@
   <div id="panelBody">
 
   <div class="section">
-    <div class="section-title">Listeners</div>
-    <div class="listeners" id="listenerToggles"></div>
-  </div>
-
-  <div class="section">
     <label class="toggle">Real speed of sound <input type="checkbox" id="tReal"><span class="sw"></span></label>
     <label class="slider" id="speedRow"><div class="lbl"><span>Wave speed</span><span id="speedVal"></span></div>
       <input type="range" id="speed" min="0" max="1" step="0.05" value="0.6"></label>
     <label class="slider"><div class="lbl"><span>Volume</span><span id="loudVal"></span></div>
       <input type="range" id="loud" min="0.2" max="1" step="0.01" value="0.63"></label>
+  </div>
+
+  <div class="section">
+    <div class="section-title">Listeners</div>
+    <div class="listeners" id="listenerToggles"></div>
   </div>
 
   <div class="section legend">
