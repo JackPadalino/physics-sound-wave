@@ -1,7 +1,7 @@
-// A school building behind the clapping figure, modelled loosely on a modern campus:
-// a glass tower with yellow frames and a blue glass fin on the left, a long silver
-// metal-panel block with a ribbon window in the middle, a bright green block with a
-// yellow-framed glass wall on the right, all on a brick base, facing a parking lot.
+// A school entrance behind the clapping figure, modelled loosely on a modern campus:
+// a huge blue wall whose top slopes up to the right, a yellow box cantilevered over the
+// glass entrance on a canopy, a glass stair tower with yellow bands, and silver
+// metal-panel wings on a brick base either side, facing a paved plaza.
 // Everything is simple boxes with painted (canvas) textures, so there are no image files.
 import * as THREE from 'three';
 
@@ -53,27 +53,6 @@ const TEX = {
     }
     noise(g, w, h, 600, 0.05, false);
   }),
-  // 3 m wide × 3.6 m floor of curtain-wall glass: yellow mullions and a yellow spandrel band
-  glassYellow: () => canvasTex(256, 320, (g, w, h) => {
-    const grd = g.createLinearGradient(0, 0, 0, h);
-    grd.addColorStop(0, '#9cc0e2'); grd.addColorStop(0.45, '#4f7fb0'); grd.addColorStop(1, '#2c5482');
-    g.fillStyle = grd; g.fillRect(0, 0, w, h);
-    g.fillStyle = 'rgba(255,240,200,0.10)';                 // a hint of lit rooms behind
-    for (let i = 0; i < 3; i++) g.fillRect(rnd(0, w - 60), rnd(60, h - 90), rnd(30, 80), rnd(15, 40));
-    const sp = h * 0.15, mw = 7;
-    g.fillStyle = '#f0c22e';
-    g.fillRect(0, h - sp, w, sp);                            // spandrel
-    g.fillRect(0, 0, mw, h); g.fillRect(w / 2 - mw / 2, 0, mw, h);
-    g.fillRect(0, (h - sp) / 2 - 2, w, 4);                   // transom
-    g.fillStyle = 'rgba(0,0,0,0.18)'; g.fillRect(0, h - sp, w, 3);
-  }),
-  // 1.2 m grid of blue glass for the fin
-  blueGlass: () => canvasTex(128, 128, (g, w, h) => {
-    const grd = g.createLinearGradient(0, 0, w, h);
-    grd.addColorStop(0, '#3f8ae6'); grd.addColorStop(1, '#1d56b8');
-    g.fillStyle = grd; g.fillRect(0, 0, w, h);
-    g.fillStyle = 'rgba(200,225,255,0.55)'; g.fillRect(0, 0, w, 3); g.fillRect(0, 0, 3, h);
-  }),
   // 3 m × 2.1 m of dark ribbon window
   ribbon: () => canvasTex(256, 180, (g, w, h) => {
     const grd = g.createLinearGradient(0, 0, 0, h);
@@ -101,6 +80,38 @@ const TEX = {
     noise(g, w, h, 3000, 0.12, false); noise(g, w, h, 1500, 0.12, true);
     g.fillStyle = '#7d7b75'; g.fillRect(0, 0, w, 3); g.fillRect(0, 0, 3, h);
   }),
+  // 3 m × 3 m of big glossy blue panels
+  bluePanel: () => canvasTex(256, 256, (g, w, h) => {
+    const grd = g.createLinearGradient(0, 0, w, h);
+    grd.addColorStop(0, '#2a74e6'); grd.addColorStop(1, '#1d5fd0');
+    g.fillStyle = grd; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#174ca8'; g.fillRect(0, 0, w, 2); g.fillRect(0, 0, 2, h);
+  }),
+  // 3 m × 1.5 m of yellow panels
+  yellowPanel: () => canvasTex(256, 128, (g, w, h) => {
+    g.fillStyle = '#f4d22a'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#d8b414'; g.fillRect(0, 0, w, 2); g.fillRect(0, 0, 2, h);
+    noise(g, w, h, 300, 0.04, true);
+  }),
+  // 3.8 m × 1.4 m of stair-tower glass: a yellow band under each strip of glass
+  stair: () => canvasTex(256, 96, (g, w, h) => {
+    const grd = g.createLinearGradient(0, 0, 0, h);
+    grd.addColorStop(0, '#a9c8e6'); grd.addColorStop(1, '#4b78a8');
+    g.fillStyle = grd; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#f0c42e'; g.fillRect(0, h - 22, w, 22);
+    g.fillStyle = '#7f8a96'; g.fillRect(w / 2 - 2, 0, 4, h - 22);
+  }),
+  // 1 m × 1 m of grey paving stones
+  pavers: () => canvasTex(256, 256, (g, w, h) => {
+    g.fillStyle = '#6f6f6c'; g.fillRect(0, 0, w, h);
+    const s = w / 2;
+    for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
+      const k = rnd(-10, 10) | 0;
+      g.fillStyle = `rgb(${128 + k},${128 + k},${124 + k})`;
+      g.fillRect(i * s + 2, j * s + 2, s - 4, s - 4);
+    }
+    noise(g, w, h, 1500, 0.1, false);
+  }),
   hedge: () => canvasTex(128, 128, (g, w, h) => {
     g.fillStyle = '#2d5a26'; g.fillRect(0, 0, w, h);
     for (let i = 0; i < 900; i++) {
@@ -122,6 +133,10 @@ function texMat(make, tileW, tileH, props = {}, offX = 0, offY = 0) {
 function box(x0, x1, y0, y1, z0, z1, mat) {
   const geo = new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0);
   geo.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+  return withWorldUV(new THREE.Mesh(geo, mat));
+}
+function withWorldUV(mesh) {
+  const geo = mesh.geometry;
   const p = geo.attributes.position, n = geo.attributes.normal, uv = geo.attributes.uv;
   for (let i = 0; i < p.count; i++) {
     const ax = Math.abs(n.getX(i)), ay = Math.abs(n.getY(i));
@@ -129,7 +144,9 @@ function box(x0, x1, y0, y1, z0, z1, mat) {
     else if (ay > 0.5) uv.setXY(i, p.getX(i), p.getZ(i));
     else uv.setXY(i, p.getX(i) * Math.sign(n.getZ(i)), p.getY(i));
   }
-  return new THREE.Mesh(geo, mat);
+  uv.needsUpdate = true;
+  mesh.receiveShadow = true;
+  return mesh;
 }
 
 export function addCampus(scene, renderer, ground, grid) {
@@ -174,14 +191,18 @@ export function addCampus(scene, renderer, ground, grid) {
   const M = {
     brick: texMat(TEX.brick, 2, 1),
     metal: texMat(TEX.metal, 3, 3, { roughness: 0.45, metalness: 0.35, envMap: env, envMapIntensity: 0.6 }),
-    glassTower: texMat(TEX.glassYellow, 3, 3.6, { roughness: 0.15, metalness: 0.25, envMap: env }, 0, 4.5),
-    glassGreen: texMat(TEX.glassYellow, 1.8, 2.75, { roughness: 0.15, metalness: 0.25, envMap: env }, 20, 4.5),
-    blue: texMat(TEX.blueGlass, 1.2, 1.2, { roughness: 0.15, metalness: 0.2, envMap: env, transparent: true, opacity: 0.93 }),
     ribbon: texMat(TEX.ribbon, 3, 2.1, { roughness: 0.12, metalness: 0.3, envMap: env }, 0, 7.2),
     green: texMat(TEX.green, 3, 3, { roughness: 0.6 }),
     concrete: texMat(TEX.concrete, 2, 2, { roughness: 0.9 }),
     hedge: texMat(TEX.hedge, 1, 1, { roughness: 1 }),
-    yellow: new THREE.MeshStandardMaterial({ color: 0xf2c12e, roughness: 0.5 }),
+    yellow: new THREE.MeshStandardMaterial({ color: 0xf4d22a, roughness: 0.5, emissive: 0xf4d22a, emissiveIntensity: 0.22 }),
+    blue: texMat(TEX.bluePanel, 3, 3, { roughness: 0.35, metalness: 0.25, envMap: env, envMapIntensity: 0.5 }),
+    yellowPanel: texMat(TEX.yellowPanel, 3, 1.5, { roughness: 0.45, emissive: 0xf4d22a, emissiveIntensity: 0.22 }),
+    stair: texMat(TEX.stair, 3.8, 1.4, { roughness: 0.15, metalness: 0.25, envMap: env }, 8, 1.2),
+    pavers: texMat(TEX.pavers, 1, 1, { roughness: 0.9 }),
+    lime: new THREE.MeshStandardMaterial({ color: 0xc4d94a, roughness: 0.5 }),
+    white: new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.5 }),
+    recess: new THREE.MeshStandardMaterial({ color: 0x2a2620, roughness: 0.9 }),
     roof: new THREE.MeshStandardMaterial({ color: 0x6d7077, roughness: 0.9 }),
     rail: new THREE.MeshStandardMaterial({ color: 0xc8ccd2, roughness: 0.4, metalness: 0.6, envMap: env }),
     darkGlass: new THREE.MeshStandardMaterial({ color: 0x1c2a3c, roughness: 0.1, metalness: 0.4, envMap: env }),
@@ -192,57 +213,62 @@ export function addCampus(scene, renderer, ground, grid) {
   };
   const D = -18;                 // building depth
   const ZB = ZF + D;             // back wall
+  const roofed = (m) => [m, m, M.roof, M.roof, m, m];
 
-  // ---------- left: glass tower ----------
-  put(-39, -21, 0, 4.5, ZB, ZF, M.brick);
-  put(-39, -21, 4.5, 24, ZB, ZF, [M.glassTower, M.glassTower, M.roof, M.roof, M.glassTower, M.glassTower]);
-  put(-39.3, -20.7, 24, 24.5, ZB - 0.3, ZF + 0.3, M.yellow);                 // yellow roof edge
-  put(-39.3, -30, 4.5, 8.6, ZF, ZF + 0.5, M.yellow);                         // yellow panel block, lower left
-  put(-39.3, -38.8, 4.5, 24, ZF, ZF + 0.5, M.yellow);                        // yellow corner strip
-  put(-31, -16, 4.2, 4.7, ZF, ZF + 2.6, M.yellow);                           // yellow canopy over the entrance
-  put(-24.5, -20.4, 2.8, 25, ZF, ZF + 1.9, M.blue);                          // blue glass fin
-  put(-36.6, -34.4, 0, 2.7, ZF, ZF + 0.12, M.yellow);                        // entrance door frame
-  put(-36.3, -34.7, 0, 2.45, ZF, ZF + 0.16, M.darkGlass);
-
-  // ---------- middle: long silver block ----------
-  put(-21, 19, 0, 4.2, ZB, ZF, M.brick);
-  put(-21, 19, 4.2, 4.45, ZB, ZF + 0.12, M.stone);                           // stone sill between brick and metal
-  put(-21, 19, 4.45, 13, ZB, ZF, [M.metal, M.metal, M.roof, M.roof, M.metal, M.metal]);
-  put(-9, 16, 7.2, 9.3, ZF, ZF + 0.06, M.ribbon);                            // ribbon window
-  put(-21, 19, 11.25, 11.4, ZF, ZF + 0.08, new THREE.MeshStandardMaterial({ color: 0xc4d94a, roughness: 0.5 }));
-  for (let x = -17; x <= 15; x += 5) put(x, x + 1.2, 1.6, 2.8, ZF, ZF + 0.05, M.darkGlass);   // small windows in the brick
-  for (const x of [-12.5, -0.5, 11.5]) put(x, x + 0.2, 3.2, 3.4, ZF, ZF + 0.12, M.red);     // little red lights
-  // roof railing
-  put(-21, 19, 14.0, 14.06, ZF + 0.15, ZF + 0.25, M.rail);
-  put(-21, 19, 13.5, 13.54, ZF + 0.15, ZF + 0.25, M.rail);
-  const posts = new THREE.InstancedMesh(new THREE.BoxGeometry(0.05, 1, 0.05), M.rail, 27);
-  for (let i = 0; i < 27; i++) posts.setMatrixAt(i, new THREE.Matrix4().makeTranslation(-21 + i * 1.5, 13.5, ZF + 0.2));
+  // ---------- left wing: silver panels with yellow-green stripes ----------
+  put(-34, -6, 0, 3.6, ZB, ZF, M.brick);
+  put(-34, -6, 3.6, 3.85, ZB, ZF + 0.12, M.stone);
+  put(-34, -6, 3.85, 12.5, ZB, ZF, roofed(M.metal));
+  for (const y of [6.6, 10.4]) put(-34, -6, y, y + 0.14, ZF, ZF + 0.08, M.lime);
+  for (const x of [-31, -25, -19]) put(x, x + 2.4, 7.2, 9.6, ZF, ZF + 0.05, M.ribbon);
+  for (let x = -32; x <= -10; x += 4.5) put(x, x + 1.4, 1.2, 2.6, ZF, ZF + 0.05, M.darkGlass);
+  put(-34, -6, 13.1, 13.16, ZF + 0.15, ZF + 0.25, M.rail);                   // roof railing
+  const posts = new THREE.InstancedMesh(new THREE.BoxGeometry(0.05, 0.6, 0.05), M.rail, 19);
+  for (let i = 0; i < 19; i++) posts.setMatrixAt(i, new THREE.Matrix4().makeTranslation(-34 + i * 1.5, 12.8, ZF + 0.2));
   campus.add(posts);
 
-  // ---------- right: green block ----------
-  put(19, 33, 0, 3.6, ZB, ZF + 0.5, M.brick);
-  put(19, 33, 3.6, 17, ZB, ZF + 0.5, [M.green, M.green, M.roof, M.roof, M.green, M.green]);
-  put(19.6, 30.4, 4.1, 16, ZF + 0.5, ZF + 0.9, M.yellow);                    // yellow frame
-  put(20.0, 30.0, 4.5, 15.6, ZF + 0.9, ZF + 0.95, M.glassGreen);             // glass wall
-  // stepped yellow edge running down to the left
-  put(17.4, 20.0, 3.5, 4.1, ZF + 0.2, ZF + 0.9, M.yellow);
-  put(15.6, 17.8, 2.8, 3.5, ZF + 0.2, ZF + 0.9, M.yellow);
-  put(31.0, 33.0, 4.1, 16.6, ZF + 0.5, ZF + 0.7, M.green);
+  // ---------- the big blue wall: its top slopes up from left to right ----------
+  const sail = new THREE.Shape();
+  sail.moveTo(-7, 4.6); sail.lineTo(4.2, 4.6); sail.lineTo(4.2, 0); sail.lineTo(8, 0);
+  sail.lineTo(8, 25); sail.lineTo(-7, 11.5); sail.closePath();
+  const sailGeo = new THREE.ExtrudeGeometry(sail, { depth: -D - 2, bevelEnabled: false });
+  sailGeo.translate(0, 0, ZB + 2);
+  campus.add(withWorldUV(new THREE.Mesh(sailGeo, M.blue)));
+  put(-7, 8, 0, 4.6, ZB, ZF - 2.5, M.recess);                                // dark entrance hall behind the doors
 
-  // ---------- sidewalk, planters, parking stalls ----------
-  put(-45, 40, 0, 0.12, ZF, ZF + 4, M.concrete);
-  put(-45, 40, 0, 0.14, ZF + 4, ZF + 4.25, M.stone);                          // curb
-  for (const [x0, x1] of [[-19, -9], [-7, 3], [5, 15]]) {
-    put(x0, x1, 0, 0.5, ZF + 0.6, ZF + 2.0, M.stone);                         // planter
-    const h = put(x0 + 0.15, x1 - 0.15, 0.5, 1.25, ZF + 0.75, ZF + 1.85, M.hedge);
-    h.scale.y = 1;
+  // ---------- yellow box hanging over the entrance, and its canopy ----------
+  put(-10.5, 1.5, 5.2, 11.4, ZF - 1, ZF + 3.2, M.yellowPanel);
+  put(-3.2, 0.8, 6.4, 10.2, ZF + 3.2, ZF + 3.26, M.ribbon);                  // its window
+  put(-9.5, 5.2, 4.0, 5.2, ZF - 1, ZF + 5.2, M.yellowPanel);                 // canopy slab
+  put(-9.0, -8.4, 0, 4.0, ZF + 4.4, ZF + 5.0, M.white);                      // white column
+  put(-6.5, 4.0, 0, 3.4, ZF - 2.6, ZF - 2.45, M.yellow);                     // yellow door frames
+  for (let x = -6.2; x < 3.8; x += 1.7) put(x, x + 1.4, 0.1, 3.1, ZF - 2.45, ZF - 2.4, M.darkGlass);
+
+  // ---------- glass stair tower with yellow bands ----------
+  put(8, 11.8, 0, 21, ZF - 1, ZF + 1.4, [M.stair, M.stair, M.roof, M.roof, M.stair, M.stair]);
+  put(7.6, 12.2, 21, 22.6, ZF - 1.2, ZF + 1.8, M.yellowPanel);               // yellow cap
+  put(7.6, 12.2, 0, 1.2, ZF - 1.2, ZF + 1.8, M.yellowPanel);                 // yellow base
+  for (const x of [8, 11.6]) put(x, x + 0.2, 0, 21, ZF + 1.4, ZF + 1.6, M.yellow);
+
+  // ---------- right wing: silver panels, ribbon window, green corner ----------
+  put(11.8, 44, 0, 3.6, ZB, ZF, M.brick);
+  put(11.8, 44, 3.6, 3.85, ZB, ZF + 0.12, M.stone);
+  put(11.8, 44, 3.85, 11.5, ZB, ZF, roofed(M.metal));
+  put(13, 38, 6.0, 8.1, ZF, ZF + 0.06, M.ribbon);
+  put(11.8, 44, 9.6, 9.74, ZF, ZF + 0.08, M.lime);
+  put(38, 44, 11.5, 13.5, ZB, ZF - 3, roofed(M.green));
+  for (let x = 14; x <= 40; x += 4.5) put(x, x + 1.4, 1.2, 2.6, ZF, ZF + 0.05, M.darkGlass);
+
+  // ---------- plaza, planters, bollards ----------
+  put(-40, 46, 0, 0.1, ZF, ZF + 9, M.pavers);
+  put(-40, 46, 0, 0.13, ZF + 9, ZF + 9.25, M.stone);                          // curb
+  for (const [x0, x1] of [[-32, -12], [14, 34]]) {
+    put(x0, x1, 0, 0.45, ZF + 0.4, ZF + 1.8, M.stone);                        // planter
+    put(x0 + 0.15, x1 - 0.15, 0.45, 1.15, ZF + 0.55, ZF + 1.65, M.hedge);
   }
-  const lineMat = new THREE.MeshBasicMaterial({ color: 0xd9d9d0 });
-  for (let x = -30; x <= 30; x += 2.7) {
-    const l = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 5), lineMat);
-    l.rotation.x = -Math.PI / 2; l.position.set(x, 0.01, ZF + 6.8);
-    campus.add(l);
-  }
+  const bollards = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.12, 0.9, 12), M.white, 9);
+  for (let i = 0; i < 9; i++) bollards.setMatrixAt(i, new THREE.Matrix4().makeTranslation(-10 + i * 2.6, 0.45, ZF + 8.6));
+  campus.add(bollards);
 
   // ---------- a few trees off to the right ----------
   for (const [x, z, s] of [[38, -25, 1.1], [43, -21, 0.9], [-44, -23, 1]]) {
