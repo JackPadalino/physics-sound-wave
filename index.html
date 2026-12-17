@@ -116,6 +116,7 @@
 
   <div class="section">
     <label class="toggle big">Air particles <input type="checkbox" id="tParticles"><span class="sw"></span></label>
+    <label class="toggle big">Wave bubble <input type="checkbox" id="tBubble"><span class="sw"></span></label>
   </div>
 
   <div class="section">
@@ -620,6 +621,112 @@ const air = new THREE.Points(buildAir('volume'), airMat);   // starts in Full 3D
 scene.add(air);
 
 // ---------------------------------------------------------------------------
+// Wave bubble: an alternative to the particles. Each clap's compression band is drawn
+// as a see-through blue sphere that grows from the hands and fades as the wave dies away.
+// ---------------------------------------------------------------------------
+const bubbleMat = new THREE.ShaderMaterial({
+  uniforms: { uOpacity: { value: 0 }, uColor: { value: new THREE.Color(0x4aa8ff) }, uRim: { value: new THREE.Color(0xbfe3ff) } },
+  vertexShader: /* glsl */`
+    varying vec3 vN; varying vec3 vV; varying float vY;
+    void main() {
+      vec4 wp = modelMatrix * vec4(position, 1.0);
+      vY = wp.y;
+      vec4 mv = viewMatrix * wp;
+      vN = normalize(normalMatrix * normal);
+      vV = -mv.xyz;
+      gl_Position = projectionMatrix * mv;
+    }`,
+  fragmentShader: /* glsl */`
+    uniform float uOpacity; uniform vec3 uColor, uRim;
+    varying vec3 vN; varying vec3 vV; varying float vY;
+    void main() {
+      if (vY < 0.0) discard;                                   // stop at the floor
+      float edge = 1.0 - abs(dot(normalize(vN), normalize(vV)));  // 0 facing you, 1 at the outline
+      float a = uOpacity * (0.18 + 0.82 * pow(edge, 2.5));
+      gl_FragColor = vec4(mix(uColor, uRim, pow(edge, 3.0)), a);
+    }`,
+  transparent: true, depthWrite: false, side: THREE.DoubleSide,
+});
+const bubbles = new THREE.Group();
+bubbles.visible = false;
+scene.add(bubbles);
+const bubbleGeo = new THREE.SphereGeometry(1, 72, 48);
+// In the slice views the bubble is cut by the same plane as the particles, so it shows as a circle:
+// a faint disc with a bright rim where the wave front is.
+const ringMat = new THREE.ShaderMaterial({
+  uniforms: { uOpacity: { value: 0 }, uR: { value: 1 }, uColor: { value: new THREE.Color(0x4aa8ff) }, uRim: { value: new THREE.Color(0xbfe3ff) } },
+  vertexShader: /* glsl */`
+    varying vec2 vUv; varying float vY;
+    void main() {
+      vUv = uv;
+      vec4 wp = modelMatrix * vec4(position, 1.0);
+      vY = wp.y;
+      gl_Position = projectionMatrix * viewMatrix * wp;
+    }`,
+  fragmentShader: /* glsl */`
+    uniform float uOpacity, uR; uniform vec3 uColor, uRim;
+    varying vec2 vUv; varying float vY;
+    void main() {
+      if (vY < 0.0) discard;                          // stop at the floor
+      float d = length(vUv * 2.0 - 1.0) * uR;         // metres from the centre
+      if (d > uR) discard;
+      float rim = smoothstep(uR - 0.35, uR - 0.04, d) * (1.0 - smoothstep(uR - 0.04, uR, d) * 0.6);
+      gl_FragColor = vec4(mix(uColor, uRim, rim), uOpacity * (0.14 + 0.86 * rim));
+    }`,
+  transparent: true, depthWrite: false, side: THREE.DoubleSide,
+});
+const ringGeo = new THREE.PlaneGeometry(2, 2);
+const bubbleMeshes = [], ringMeshes = [];
+for (let i = 0; i < MAX_CLAPS; i++) {
+  const m = new THREE.Mesh(bubbleGeo, bubbleMat.clone());
+  m.position.copy(SRC);
+  m.visible = false;
+  m.renderOrder = 2;
+  bubbles.add(m);
+  bubbleMeshes.push(m);
+  const ring = new THREE.Mesh(ringGeo, ringMat.clone());
+  ring.visible = false;
+  ring.renderOrder = 2;
+  bubbles.add(ring);
+  ringMeshes.push(ring);
+}
+const smoothstep = (a, b, x) => { const t = Math.min(Math.max((x - a) / (b - a), 0), 1); return t * t * (3 - 2 * t); };
+function updateBubbles() {
+  if (!bubbles.visible) return;
+  const vol = +ui.loud.value;
+  for (let i = 0; i < MAX_CLAPS; i++) {
+    const m = bubbleMeshes[i], ring = ringMeshes[i], t0 = clapTimes[i];
+    // middle of the compression band (the back-dated start puts it at the hands at the moment of contact)
+    const r = t0 < 0 ? -1 : WAVE.c * (waveTime - t0) - WAVE.compW / 2;
+    m.visible = ring.visible = false;
+    if (r <= 0.02) continue;
+    const fade = 25 / (25 + r) * (1 - smoothstep(11, WAVE.maxR, r)) * smoothstep(0.02, 0.3, r);
+    if (fade <= 0.003) continue;
+    const op = fade * (0.45 + 0.55 * vol);
+    if (mode === 'volume') {                 // Full 3D: the whole bubble
+      m.visible = true;
+      m.scale.setScalar(r);
+      m.material.uniforms.uOpacity.value = op;
+    } else {                                 // slices: where the bubble crosses the slice plane
+      let rr = r;
+      if (mode === 'vertical') {             // upright slice at z = 0, facing the starting camera
+        rr = Math.sqrt(Math.max(r * r - SRC.z * SRC.z, 0));
+        ring.position.set(SRC.x, SRC.y, 0);
+        ring.rotation.set(0, 0, 0);
+      } else {                               // flat slice at hand height
+        ring.position.copy(SRC);
+        ring.rotation.set(-Math.PI / 2, 0, 0);
+      }
+      if (rr < 0.02) continue;
+      ring.visible = true;
+      ring.scale.setScalar(rr);
+      ring.material.uniforms.uR.value = rr;
+      ring.material.uniforms.uOpacity.value = op;
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
 // UI
 // ---------------------------------------------------------------------------
 const $ = (id) => document.getElementById(id);
@@ -703,11 +810,15 @@ function autoClap() {
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) startClap(); }
 });
+const tBubble = $('tBubble');
 function syncToggles() {
   air.visible = ui.particles.checked;
-  ui.seg.classList.toggle('disabled', !ui.particles.checked);
+  ui.seg.classList.toggle('disabled', !ui.particles.checked && !tBubble.checked);   // views work for both
+  bubbles.visible = tBubble.checked;
 }
-ui.particles.addEventListener('change', syncToggles);
+// particles and the bubble are two ways of showing the same wave: turning one on turns the other off
+ui.particles.addEventListener('change', () => { if (ui.particles.checked) tBubble.checked = false; syncToggles(); });
+tBubble.addEventListener('change', () => { if (tBubble.checked) ui.particles.checked = false; syncToggles(); });
 syncToggles();
 
 function syncSliders() {
@@ -783,6 +894,7 @@ renderer.setAnimationLoop(() => {
   shared.uTime.value = waveTime;
   shared.uDrift.value += realDt * 0.6;   // same drift pace as the old default playback speed
   shared.uClaps.value = clapTimes.slice();
+  updateBubbles();
 
   controls.update();
   const ap = shared.uApex.value;
