@@ -138,7 +138,7 @@
     <label class="slider"><div class="lbl"><span>Frequency</span><span id="freqVal"></span></div>
       <input type="range" id="freq" min="0" max="1" step="0.001"></label>
     <label class="slider"><div class="lbl"><span>Amplitude</span><span id="loudVal"></span></div>
-      <input type="range" id="loud" min="0.2" max="1" step="0.01" value="0.63"></label>
+      <input type="range" id="loud" min="0.2" max="1" step="0.01" value="1"></label>
   </div>
 
   <div class="section">
@@ -553,10 +553,15 @@ let simTime = 0;    // drives the figure's movements (real seconds × playback s
 let waveTime = 0;   // drives the sound waves (normally the same as simTime; far faster at real speed)
 const REAL_C = 343; // speed of sound in air at about 20 °C, m/s
 // Frequency: the wave is drawn at its true wavelength (speed of sound ÷ frequency); only time is slowed down.
-const FREQ_MIN = 110, FREQ_MAX = 550;
+const FREQ_MIN = 110, FREQ_MAX = 330;
 let freq = 220;                                  // Hz
 const lamOf = (f) => REAL_C / f;                 // wavelength in metres
 const WFRAC = WAVE.compW / WAVE.lambda;          // share of each wavelength that is squeezed into the compression
+// Amplitude = how far the air moves back and forth. It is set by the Amplitude slider only, the same at every
+// frequency. The largest amplitude is limited by the shortest wave (highest frequency): any more and the air
+// there would be squeezed past itself. So low notes, with their long waves, are squeezed less tightly.
+const PEAK_K = WFRAC * 0.7265625;                  // furthest the air moves in one cycle, per metre of wavelength (at full squeeze)
+const AMP_MAX = 0.95 * PEAK_K * lamOf(FREQ_MAX);         // metres of back-and-forth movement at 100% amplitude
 const clapTimes = new Array(MAX_CLAPS).fill(-1);
 const clapLams = new Array(MAX_CLAPS).fill(WAVE.lambda);   // each clap keeps the wavelength it was made with
 let lastClap = -1;
@@ -601,7 +606,7 @@ const shared = {
   uTime: { value: 0 },
   uDrift: { value: 0 },                          // real-time clock for the air's random drift
   uC: { value: WAVE.c },
-  uAmp: { value: WAVE.strain },
+  uAmp: { value: 0 },
   uMaxR: { value: WAVE.maxR },
   uClaps: { value: clapTimes.slice() },
   uClapLam: { value: clapLams.slice() },
@@ -657,9 +662,9 @@ const particleVS = /* glsl */`
       float t0 = uClaps[i];
       if (t0 < 0.0) continue;
       float x = uC * (uTime - t0) - r;            // distance behind the wave front
-      if (x >= 0.0 && x < uClapLam[i]) u += cycleU(x, uClapLam[i]);
+      if (x >= 0.0 && x < uClapLam[i]) u += cycleU(x, uClapLam[i]) / (${PEAK_K.toFixed(6)} * uClapLam[i]);
     }
-    return u * min(uAmp * falloff(r), 0.95);      // keep below 1 so particles never pass each other
+    return u * uAmp * falloff(r);                 // uAmp = metres; never squeezes past itself (see AMP_MAX)
   }
   float toneDisp(float r) {                      // one speaker: a train of cycles from switch-on until it stops
     float u = 0.0;
@@ -670,9 +675,9 @@ const particleVS = /* glsl */`
       if (x < 0.0) continue;
       float te = uToneEnd[i];
       if (te >= 0.0 && uC * (uTime - te) - r >= 0.0) continue;   // the end of the train has already gone past
-      u += cycleU(mod(x, uToneLam[i]), uToneLam[i]);
+      u += cycleU(mod(x, uToneLam[i]), uToneLam[i]) / (${PEAK_K.toFixed(6)} * uToneLam[i]);
     }
-    return u * ${TONE_SHARE.toFixed(3)} * min(uAmp * falloff(r), 0.95);
+    return u * ${TONE_SHARE.toFixed(3)} * uAmp * falloff(r);
   }
   void main() {
     vec3 p = position;
@@ -1166,13 +1171,13 @@ function liveWaves() {
   for (let i = 0; i < MAX_TONES; i++) if (toneStart[i] >= 0) tones.push([c * (t - toneStart[i]), toneEnd[i] >= 0 ? c * (t - toneEnd[i]) : -Infinity, toneLam[i]]);
   return { claps, tones };
 }
-function waveU(r, w) {       // outward displacement per unit of squeeze, same as the shader
+function waveU(r, w) {       // outward displacement as a share of the amplitude (0 to 1), same as the shader
   let u = 0;
-  for (const [f, lam] of w.claps) { const x = f - r; if (x >= 0 && x < lam) u += cycleU(x, lam); }
-  for (const [f, fe, lam] of w.tones) { const x = f - r; if (x >= 0 && fe - r < 0) u += cycleU(x % lam, lam); }
+  for (const [f, lam] of w.claps) { const x = f - r; if (x >= 0 && x < lam) u += cycleU(x, lam) / (PEAK_K * lam); }
+  for (const [f, fe, lam] of w.tones) { const x = f - r; if (x >= 0 && fe - r < 0) u += cycleU(x % lam, lam) / (PEAK_K * lam); }
   return u;
 }
-const scaleAt = (r) => Math.min(shared.uAmp.value * 25 / (25 + r) * (1 - smoothstep(11, WAVE.maxR, r)), 0.95);
+const scaleAt = (r) => shared.uAmp.value * 25 / (25 + r) * (1 - smoothstep(11, WAVE.maxR, r));
 const clapDisp = (r, w) => waveU(r, { claps: w.claps, tones: [] }) * scaleAt(r);
 const toneDisp = (r, w) => waveU(r, { claps: [], tones: w.tones }) * TONE_SHARE * scaleAt(r);
 
@@ -1262,7 +1267,7 @@ function syncSliders() {
   freq = Math.round(FREQ_MIN * Math.pow(FREQ_MAX / FREQ_MIN, +ui.freq.value));   // log scale: equal steps = equal musical intervals
   ui.freqVal.textContent = `${freq} Hz · wavelength ${lamOf(freq).toFixed(2)} m`;
   syncAudio();
-  shared.uAmp.value = WAVE.strain * 1.6 * +ui.loud.value;   // 100% volume = the old 160% loudness
+  shared.uAmp.value = AMP_MAX * +ui.loud.value;   // metres the air moves back and forth (same at every frequency)
 }
 ui.speed.addEventListener('input', syncSliders);
 function syncReal() { ui.speedRow.classList.toggle('off', ui.real.checked); }
