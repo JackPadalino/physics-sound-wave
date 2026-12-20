@@ -183,6 +183,11 @@ WAVE.len = WAVE.lambda * WAVE.cycles;
 const MAX_CLAPS = 8;
 const MAX_TONES = 4;   // stretches of speaker tone in the air at once
 const SRC = new THREE.Vector3(0, 1.24, 0.42); // where the hands meet
+// DJ set: one giant speaker behind the booth; its woofer's centre (above the DJ's head) is where the sound starts.
+// It stands far enough back that the cone, floating out at the peak of each push, never reaches the DJ.
+const SPK_SCALE = 1.6;    // 1.6 times the size of the old single speaker: about 4.7 m tall
+const SPK = [new THREE.Vector3(0, 2.2, -1.9)];
+const TONE_SHARE = 1;     // share of the push from each speaker (1 = full strength with a single speaker)
 
 // ---------------------------------------------------------------------------
 // Renderer / scene / camera
@@ -373,6 +378,8 @@ const LISTENERS = [
   { name: 'Red',    color: 0xe04848, x:  -2.50, z:  -4.33 },   // 5 m away, 210°
   { name: 'Pink',   color: 0xe86aa8, x: -10.49, z:  -0.37 },   // 10.5 m away (edge of the Full 3D air), 268°
 ];
+// where they stand in the DJ scene: spread over the dance floor in front of the booth and speakers
+const DJ_SPOTS = { Red: [-1.7, 3.4], Purple: [3.2, 4.6], Teal: [-4.4, 5.8], Blue: [2.0, 7.2], Pink: [5.8, 8.6], Green: [-3.6, 8.4] };
 LISTENERS.sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z));   // closest first in the panel
 for (const L of LISTENERS) {
   const mat = new THREE.MeshStandardMaterial({ color: L.color, emissive: L.color, emissiveIntensity: FIGURE_GLOW, roughness: 0.45, metalness: 0.05 });
@@ -382,6 +389,7 @@ for (const L of LISTENERS) {
   copy.rotation.y = Math.atan2(-L.x, -L.z);   // turn to face the clapper
   copy.visible = false;
   scene.add(copy);
+  L.obj = copy;
   // on/off switch in the panel
   const lbl = document.createElement('label');
   lbl.className = 'toggle';
@@ -392,53 +400,60 @@ for (const L of LISTENERS) {
 }
 
 // ---------------------------------------------------------------------------
-// Speaker: a big floor-standing loudspeaker that can replace the clapper. Its main woofer sits right where
-// the hands meet, so the sound comes from the same spot. The cones move in and out with the wave.
+// DJ set: replaces the clapper when the source is "Speaker". A green DJ stands at a booth in front of a
+// giant speaker. Its main cone is taller than a person and moves in and out with the wave.
 // ---------------------------------------------------------------------------
-const speaker = new THREE.Group();
-speaker.visible = false;
-scene.add(speaker);
-const speakerCones = [];
+const djSet = new THREE.Group();
+djSet.visible = false;
+scene.add(djSet);
+const speakerCones = [];   // { cone, z0, S }: one per speaker
+const DJ_Z = -0.95;        // where the DJ stands (behind the booth)
+const DJ_EYE = new THREE.Vector3(0, 1.70, DJ_Z + 0.1);
+let djHead = null;
 {
   const M = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.7, metalness: 0.05, ...o });
   const cabMat = M(0x2b3446, { roughness: 0.55 }), baffleMat = M(0x37425a), metal = M(0xaab4c4, { roughness: 0.3, metalness: 0.85 });
   const rubber = M(0x14171d, { roughness: 0.9 }), coneMat = M(0x555d6c, { roughness: 0.65, side: THREE.DoubleSide });
   const capMat = M(0x2a2f38, { roughness: 0.4 }), black = M(0x07090c, { roughness: 1 });
   const accent = M(0xf2b632, { emissive: 0xf2b632, emissiveIntensity: 0.45, roughness: 0.4 });
-  const W = 2.1, H = 2.9, D = 1.4, FRONT = SRC.z;   // a giant speaker: the main cone is as tall as a person
-  const part = (geo, mat, x, y, z) => {
+  const glow = M(0x3ad8ff, { emissive: 0x3ad8ff, emissiveIntensity: 1.2, roughness: 0.4 });
+  const put = (parent, geo, mat, x, y, z) => {
     const m = new THREE.Mesh(geo, mat);
     m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true;
-    speaker.add(m);
+    parent.add(m);
     return m;
   };
-  // The cabinet is solid at the back; the front part has a round opening for the woofer with a dark cavity
-  // behind it, so the cone stays in view however far back it moves.
-  const WOOF_R = 0.86, HOLE_R = WOOF_R + 0.055, FD = 0.55;   // woofer radius, opening radius, depth of the front part
-  const BACK_D = D - FD;
-  part(new THREE.BoxGeometry(W, H, BACK_D), cabMat, 0, H / 2 + 0.04, FRONT - FD - BACK_D / 2 - 0.01);   // back of the cabinet
-  const face = new THREE.Shape();
-  face.moveTo(-W / 2, 0.04); face.lineTo(W / 2, 0.04); face.lineTo(W / 2, H + 0.04); face.lineTo(-W / 2, H + 0.04); face.closePath();
-  const hole = new THREE.Path();
-  hole.absarc(0, SRC.y, HOLE_R, 0, Math.PI * 2, true);
-  face.holes.push(hole);
-  const frontGeo = new THREE.ExtrudeGeometry(face, { depth: FD, bevelEnabled: false, curveSegments: 72 });
-  part(frontGeo, [baffleMat, cabMat], 0, 0, FRONT - 0.01 - FD);                                // front with the opening
-  const cavityMat = M(0x07090c, { roughness: 1, side: THREE.BackSide });
-  const cavity = part(new THREE.CylinderGeometry(HOLE_R - 0.002, HOLE_R - 0.002, FD, 72, 1, true), cavityMat, 0, SRC.y, FRONT - 0.01 - FD / 2);
-  cavity.rotation.x = Math.PI / 2;
-  cavity.castShadow = false;
-  part(new THREE.CircleGeometry(HOLE_R, 72), M(0x07090c, { roughness: 1 }), 0, SRC.y, FRONT - 0.01 - FD + 0.002);   // back wall of the cavity
-  for (const x of [-W / 2 + 0.15, W / 2 - 0.15]) for (const z of [FRONT - 0.15, FRONT - D + 0.15])
-    part(new THREE.CylinderGeometry(0.08, 0.09, 0.04, 16), rubber, x, 0.02, z);               // feet
-  // a driver: metal rim, rubber surround, paper cone and dust cap; the cone and cap move together
-  function driver(y, R) {
-    const k = R / 0.31;                                  // thicker parts on bigger drivers
-    const rim = part(new THREE.TorusGeometry(R + 0.025 * k, 0.018 * k, 12, 72), metal, 0, y, FRONT - 0.005);
-    void rim;
+
+  // --- a giant speaker, built at the old size and scaled up by S; its woofer's centre lands on src ---
+  function makeSpeaker(src, S) {
+    const g = new THREE.Group();
+    g.position.set(src.x, 0, src.z);
+    g.scale.setScalar(S);
+    djSet.add(g);
+    const wy = src.y / S;                                  // woofer height before scaling
+    const W = 2.1, H = 2.9, D = 1.4, FRONT = 0;
+    const part = (geo, mat, x, y, z) => put(g, geo, mat, x, y, z);
+    // solid at the back; the front part has a round opening with a dark cavity, so the cone is always in view
+    const WOOF_R = 0.86, HOLE_R = WOOF_R + 0.055, FD = 0.55, BACK_D = D - FD;
+    part(new THREE.BoxGeometry(W, H, BACK_D), cabMat, 0, H / 2 + 0.04, FRONT - FD - BACK_D / 2 - 0.01);
+    const face = new THREE.Shape();
+    face.moveTo(-W / 2, 0.04); face.lineTo(W / 2, 0.04); face.lineTo(W / 2, H + 0.04); face.lineTo(-W / 2, H + 0.04); face.closePath();
+    const hole = new THREE.Path();
+    hole.absarc(0, wy, HOLE_R, 0, Math.PI * 2, true);
+    face.holes.push(hole);
+    part(new THREE.ExtrudeGeometry(face, { depth: FD, bevelEnabled: false, curveSegments: 72 }), [baffleMat, cabMat], 0, 0, FRONT - 0.01 - FD);
+    const cavity = part(new THREE.CylinderGeometry(HOLE_R - 0.002, HOLE_R - 0.002, FD, 72, 1, true), M(0x07090c, { roughness: 1, side: THREE.BackSide }), 0, wy, FRONT - 0.01 - FD / 2);
+    cavity.rotation.x = Math.PI / 2;
+    cavity.castShadow = false;
+    part(new THREE.CircleGeometry(HOLE_R, 72), black, 0, wy, FRONT - 0.01 - FD + 0.002);
+    for (const x of [-W / 2 + 0.15, W / 2 - 0.15]) for (const z of [FRONT - 0.15, FRONT - D + 0.15])
+      part(new THREE.CylinderGeometry(0.08, 0.09, 0.04, 16), rubber, x, 0.02, z);               // feet
+    // woofer: metal rim, rubber surround, paper cone and dust cap; cone, surround and cap move together
+    const R = WOOF_R, k = R / 0.31;
+    part(new THREE.TorusGeometry(R + 0.025 * k, 0.018 * k, 12, 72), metal, 0, wy, FRONT - 0.005);
     const cone = new THREE.Group();
-    cone.position.set(0, y, FRONT - 0.01);
-    speaker.add(cone);
+    cone.position.set(0, wy, FRONT - 0.01);
+    g.add(cone);
     const sur = new THREE.Mesh(new THREE.TorusGeometry(R - 0.005 * k, 0.02 * k, 10, 72), rubber);
     sur.scale.z = 0.6;
     const pts = [];
@@ -450,16 +465,50 @@ const speakerCones = [];
     cap.scale.set(1, 0.45, 1);
     cap.position.z = -0.125 * k;
     for (const m of [sur, paper, cap]) { m.castShadow = true; cone.add(m); }
-    speakerCones.push({ cone, z0: cone.position.z, R });
+    speakerCones.push({ cone, z0: cone.position.z, S });
+    // tweeter, bass port, stripe
+    part(new THREE.TorusGeometry(0.19, 0.035, 12, 48), metal, 0, 2.55, FRONT - 0.005);
+    const dome = part(new THREE.SphereGeometry(0.15, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), capMat, 0, 2.55, FRONT - 0.06);
+    dome.rotation.x = Math.PI / 2;
+    part(new THREE.BoxGeometry(1.3, 0.1, 0.02), black, 0, 0.2, FRONT - 0.005);
+    part(new THREE.BoxGeometry(W - 0.06, 0.05, 0.01), accent, 0, 0.08, FRONT - 0.005);
   }
-  driver(SRC.y, WOOF_R);                                   // main woofer (1.8 m across), centred where the sound starts
-  // tweeter
-  part(new THREE.TorusGeometry(0.19, 0.035, 12, 48), metal, 0, 2.55, FRONT - 0.005);
-  const dome = part(new THREE.SphereGeometry(0.15, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), capMat, 0, 2.55, FRONT - 0.06);
-  dome.rotation.x = Math.PI / 2;
-  // bass port and a stripe in the clapper's colour
-  part(new THREE.BoxGeometry(1.3, 0.1, 0.02), black, 0, 0.2, FRONT - 0.005);
-  part(new THREE.BoxGeometry(W - 0.06, 0.05, 0.01), accent, 0, 0.08, FRONT - 0.005);
+  makeSpeaker(SPK[0], SPK_SCALE);
+
+  // --- the DJ booth: a table with two turntables, a mixer and a laptop ---
+  const BW = 2.6, BH = 1.0, BD = 0.8, BZ = -0.3;
+  const boothMat = M(0x1c2230, { roughness: 0.6 }), topMat = M(0x2a3142, { roughness: 0.4, metalness: 0.2 });
+  put(djSet, new THREE.BoxGeometry(BW, BH - 0.05, BD), boothMat, 0, (BH - 0.05) / 2, BZ);
+  put(djSet, new THREE.BoxGeometry(BW + 0.1, 0.05, BD + 0.08), topMat, 0, BH - 0.025, BZ);
+  for (const y of [0.32, 0.62]) put(djSet, new THREE.BoxGeometry(BW - 0.2, 0.03, 0.01), glow, 0, y, BZ + BD / 2 + 0.006);   // light strips
+  const deckMat = M(0x3a4254, { roughness: 0.5, metalness: 0.3 }), vinyl = M(0x0b0d11, { roughness: 0.35 });
+  for (const x of [-0.78, 0.78]) {
+    put(djSet, new THREE.BoxGeometry(0.56, 0.08, 0.46), deckMat, x, BH + 0.04, BZ - 0.02);
+    put(djSet, new THREE.CylinderGeometry(0.19, 0.19, 0.015, 48), vinyl, x - 0.03, BH + 0.088, BZ - 0.02);
+    put(djSet, new THREE.CylinderGeometry(0.055, 0.055, 0.018, 24), M(0xe04848, { roughness: 0.5 }), x - 0.03, BH + 0.09, BZ - 0.02);   // record label
+    const arm = put(djSet, new THREE.BoxGeometry(0.015, 0.015, 0.26), metal, x + 0.2, BH + 0.1, BZ - 0.06);
+    arm.rotation.y = 0.35;
+  }
+  put(djSet, new THREE.BoxGeometry(0.36, 0.07, 0.4), deckMat, 0, BH + 0.035, BZ - 0.02);   // mixer
+  for (let i = 0; i < 3; i++) for (const x of [-0.08, 0.08])
+    put(djSet, new THREE.CylinderGeometry(0.018, 0.018, 0.03, 12), glow, x, BH + 0.085, BZ - 0.14 + i * 0.1);
+  const laptop = new THREE.Group();
+  laptop.position.set(0, BH + 0.08, BZ + 0.22);
+  djSet.add(laptop);
+  put(laptop, new THREE.BoxGeometry(0.34, 0.015, 0.24), metal, 0, 0, 0);
+  const screen = put(laptop, new THREE.BoxGeometry(0.34, 0.22, 0.012), metal, 0, 0.1, 0.12);
+  screen.rotation.x = 0.3;
+
+  // --- the DJ: a green mannequin with hands on the decks ---
+  const DJ_POSE = { p: [0.42, 1.17, 0.4], f: [0, -0.5, 1] };
+  pose = clonePose(DJ_POSE); applyPose();
+  const dj = figure.clone(true);
+  pose = clonePose(POSES.rest); applyPose();
+  const djMat = new THREE.MeshStandardMaterial({ color: 0x4ee07a, emissive: 0x4ee07a, emissiveIntensity: FIGURE_GLOW, roughness: 0.45, metalness: 0.05 });
+  dj.traverse((o) => { if (o.isMesh) o.material = djMat; });
+  dj.position.set(0, 0, DJ_Z);
+  djSet.add(dj);
+  djHead = dj.children[figure.children.indexOf(head)];
 }
 
 // clap animation
@@ -560,6 +609,7 @@ const shared = {
   uToneEnd: { value: toneEnd.slice() },
   uToneLam: { value: toneLam.slice() },
   uSrc: { value: SRC },
+  uSpk: { value: SPK },
   uPx: { value: 1 },
   uBase: { value: new THREE.Color(0xc9d8f0) },
   uNear: { value: 0 },                           // first person: fade out air right in front of the eyes
@@ -575,6 +625,7 @@ const particleVS = /* glsl */`
   uniform float uClapLam[${MAX_CLAPS}];
   uniform float uToneStart[${MAX_TONES}], uToneEnd[${MAX_TONES}], uToneLam[${MAX_TONES}];
   uniform vec3 uSrc;
+  uniform vec3 uSpk[${SPK.length}];
   uniform float uWedge, uWedgeHalf, uNear;
   uniform vec3 uApex;
   varying float vFade;
@@ -600,15 +651,19 @@ const particleVS = /* glsl */`
     return W / PI * (GPI - G(PI * (x - W) / W2));
   }
   float falloff(float r) { return 25.0 / (25.0 + r) * (1.0 - smoothstep(11.0, uMaxR, r)); }
-  float dispAt(float r) {
+  float clapDisp(float r) {                      // claps: one cycle each, spreading from the hands
     float u = 0.0;
-    for (int i = 0; i < ${MAX_CLAPS}; i++) {      // claps: one cycle each
+    for (int i = 0; i < ${MAX_CLAPS}; i++) {
       float t0 = uClaps[i];
       if (t0 < 0.0) continue;
       float x = uC * (uTime - t0) - r;            // distance behind the wave front
       if (x >= 0.0 && x < uClapLam[i]) u += cycleU(x, uClapLam[i]);
     }
-    for (int i = 0; i < ${MAX_TONES}; i++) {      // speaker: a train of cycles from switch-on until it stops
+    return u * min(uAmp * falloff(r), 0.95);      // keep below 1 so particles never pass each other
+  }
+  float toneDisp(float r) {                      // one speaker: a train of cycles from switch-on until it stops
+    float u = 0.0;
+    for (int i = 0; i < ${MAX_TONES}; i++) {
       float t0 = uToneStart[i];
       if (t0 < 0.0) continue;
       float x = uC * (uTime - t0) - r;
@@ -617,7 +672,7 @@ const particleVS = /* glsl */`
       if (te >= 0.0 && uC * (uTime - te) - r >= 0.0) continue;   // the end of the train has already gone past
       u += cycleU(mod(x, uToneLam[i]), uToneLam[i]);
     }
-    return u * min(uAmp * falloff(r), 0.95);  // keep below 1 so particles never pass each other
+    return u * ${TONE_SHARE.toFixed(3)} * min(uAmp * falloff(r), 0.95);
   }
   void main() {
     vec3 p = position;
@@ -633,15 +688,19 @@ const particleVS = /* glsl */`
       if (ang < uWedgeHalf) vFade = 1.0 - 0.05 * ceil((uWedgeHalf - ang) / radians(5.0));
     }
     float r = max(length(d), 1e-4);
-    vec3 dir = d / r;
-    float u = dispAt(r);
+    float u = clapDisp(r);
+    vec3 off = d / r * u;
     // Full 3D only: compressed air glows up to 50% brighter, so the wave boundary stands out
-    vBright = 1.0;
-    if (uWedge > 0.5) {
-      float squeeze = (u - dispAt(r + 0.03)) / 0.03;   // > 0 where particles are pushed closer together
-      vBright = 1.0 + 0.5 * clamp(squeeze / 0.5, 0.0, 1.0);
+    bool glow = uWedge > 0.5;
+    float squeeze = glow ? (u - clapDisp(r + 0.03)) / 0.03 : 0.0;   // > 0 where particles are pushed closer together
+    for (int k = 0; k < ${SPK.length}; k++) {    // every speaker's wave adds up
+      vec3 ds = p - uSpk[k];
+      float rs = max(length(ds), 1e-4), us = toneDisp(rs);
+      off += ds / rs * us;
+      if (glow) squeeze += (us - toneDisp(rs + 0.03)) / 0.03;
     }
-    p += dir * u;
+    vBright = glow ? 1.0 + 0.5 * clamp(squeeze / 0.5, 0.0, 1.0) : 1.0;
+    p += off;
     p += 0.012 * vec3(sin(uDrift * 7.3 + seed * 61.0), sin(uDrift * 6.1 + seed * 23.0), sin(uDrift * 8.9 + seed * 97.0)); // random air motion (always real time)
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
     gl_PointSize = min(uSize * uPx * (10.0 / -mv.z), uSize * uPx * 1.1);  // never bigger than slice dots
@@ -798,7 +857,7 @@ const ringMat = new THREE.ShaderMaterial({
 });
 const ringGeo = new THREE.PlaneGeometry(2, 2);
 const bubbleMeshes = [], ringMeshes = [];
-const MAX_BUBBLES = 48;   // one per compression in the air (a tone sends out many)
+const MAX_BUBBLES = 96;   // one per compression in the air (each speaker's tone sends out many)
 for (let i = 0; i < MAX_BUBBLES; i++) {
   const m = new THREE.Mesh(bubbleGeo, bubbleMat.clone());
   m.position.copy(SRC);
@@ -818,7 +877,7 @@ function compressionRadii() {
   const c = WAVE.c, t = waveTime, out = [];
   for (let i = 0; i < MAX_CLAPS; i++) {
     if (clapTimes[i] < 0) continue;
-    out.push(c * (t - clapTimes[i]) - WFRAC * clapLams[i] / 2);   // (back-dated start: at the hands at the moment of contact)
+    out.push({ c: SRC, r: c * (t - clapTimes[i]) - WFRAC * clapLams[i] / 2 });   // (back-dated start: at the hands at the moment of contact)
   }
   for (let i = 0; i < MAX_TONES; i++) {
     if (toneStart[i] < 0) continue;
@@ -827,7 +886,7 @@ function compressionRadii() {
     for (let k = Math.max(0, Math.ceil((front - half - WAVE.maxR) / lam)); k <= kMax; k++) {
       const r = front - half - k * lam;
       if (r <= 0.02) break;
-      out.push(r);
+      for (const S of SPK) out.push({ c: S, r });
     }
   }
   return out;
@@ -836,7 +895,7 @@ function updateBubbles() {
   if (!bubbles.visible) return;
   const vol = +ui.loud.value, radii = compressionRadii();
   for (let i = 0; i < MAX_BUBBLES; i++) {
-    const m = bubbleMeshes[i], ring = ringMeshes[i], r = i < radii.length ? radii[i] : -1;
+    const m = bubbleMeshes[i], ring = ringMeshes[i], r = i < radii.length ? radii[i].r : -1, C = i < radii.length ? radii[i].c : SRC;
     m.visible = ring.visible = false;
     if (r <= 0.02) continue;
     const fade = 25 / (25 + r) * (1 - smoothstep(11, WAVE.maxR, r)) * smoothstep(0.02, 0.3, r);
@@ -844,16 +903,18 @@ function updateBubbles() {
     const op = fade * (0.45 + 0.55 * vol);
     if (mode === 'volume') {                 // Full 3D: the whole bubble
       m.visible = true;
+      m.position.copy(C);
       m.scale.setScalar(r);
       m.material.uniforms.uOpacity.value = op;
     } else {                                 // slices: where the bubble crosses the slice plane
       let rr = r;
       if (mode === 'vertical') {             // upright slice at z = 0, facing the starting camera
-        rr = Math.sqrt(Math.max(r * r - SRC.z * SRC.z, 0));
-        ring.position.set(SRC.x, SRC.y, 0);
+        rr = Math.sqrt(Math.max(r * r - C.z * C.z, 0));
+        ring.position.set(C.x, C.y, 0);
         ring.rotation.set(0, 0, 0);
       } else {                               // flat slice at hand height
-        ring.position.copy(SRC);
+        rr = Math.sqrt(Math.max(r * r - (C.y - SRC.y) * (C.y - SRC.y), 0));
+        ring.position.set(C.x, SRC.y, C.z);
         ring.rotation.set(-Math.PI / 2, 0, 0);
       }
       if (rr < 0.02) continue;
@@ -882,7 +943,13 @@ const clapBtn = $('clapBtn');
 function syncSourceUI() {
   const spk = source === 'speaker';
   figure.visible = !spk;
-  speaker.visible = spk && !firstPerson;               // first person looks out from where the speaker stands
+  djSet.visible = spk;
+  if (djHead) djHead.visible = !(spk && firstPerson);   // first person sees through the DJ's eyes
+  for (const L of LISTENERS) {                          // listeners stand around the clapper, or on the dance floor
+    const [x, z] = spk ? DJ_SPOTS[L.name] : [L.x, L.z];
+    L.obj.position.set(x, 0, z);
+    L.obj.rotation.y = Math.atan2(-x, -(z - (spk ? DJ_Z : 0)));   // face the clapper / the DJ
+  }
   clapBtn.textContent = spk ? (toneOn ? '⏹ Stop tone' : '🔊 Play tone') : '👏 Clap';
   clapBtn.classList.toggle('playing', spk && toneOn);
   $('repeatLbl').classList.toggle('off', spk);
@@ -908,6 +975,7 @@ $('sourceSeg').addEventListener('click', (e) => {
   for (const b of $('sourceSeg').children) b.classList.toggle('on', b === btn);
   if (source === 'person') setTone(false);
   else { tRepeat.checked = false; anim = null; queued = false; pose = clonePose(POSES.rest); applyPose(); }
+  if (firstPerson) { setFirstPerson(false); setFirstPerson(true); }   // jump to the new performer's eyes
   syncSourceUI();
 });
 
@@ -952,8 +1020,9 @@ function setFirstPerson(on) {
       minD: controls.minDistance, maxD: controls.maxDistance, minP: controls.minPolarAngle, maxP: controls.maxPolarAngle,
     };
     // start looking where the figure faces (toward its hands), slightly downward
-    controls.target.copy(EYE).add(new THREE.Vector3(0, -0.0025, 0.0097));
-    camera.position.copy(EYE);
+    const eye = source === 'speaker' ? DJ_EYE : EYE;
+    controls.target.copy(eye).add(new THREE.Vector3(0, -0.0025, 0.0097));
+    camera.position.copy(eye);
     controls.minDistance = controls.maxDistance = 0.01;   // orbit a tiny circle = turn your head
     controls.minPolarAngle = 0.08 * Math.PI;
     controls.maxPolarAngle = 0.92 * Math.PI;
@@ -961,7 +1030,7 @@ function setFirstPerson(on) {
     controls.rotateSpeed = -0.35;                         // drag right to look right
     camera.fov = 70; camera.near = 0.02;
     head.visible = false;
-    speaker.visible = false;
+    if (djHead) djHead.visible = false;
   } else {
     camera.position.copy(saved.pos); controls.target.copy(saved.target);
     controls.minDistance = saved.minD; controls.maxDistance = saved.maxD;
@@ -970,7 +1039,7 @@ function setFirstPerson(on) {
     controls.rotateSpeed = 1;
     camera.fov = saved.fov; camera.near = saved.near;
     head.visible = true;
-    speaker.visible = source === 'speaker';
+    if (djHead) djHead.visible = true;
   }
   camera.updateProjectionMatrix();
   shared.uNear.value = on ? 1 : 0;
@@ -1103,9 +1172,9 @@ function waveU(r, w) {       // outward displacement per unit of squeeze, same a
   for (const [f, fe, lam] of w.tones) { const x = f - r; if (x >= 0 && fe - r < 0) u += cycleU(x % lam, lam); }
   return u;
 }
-function dispAt(r, w) {
-  return waveU(r, w) * Math.min(shared.uAmp.value * 25 / (25 + r) * (1 - smoothstep(11, WAVE.maxR, r)), 0.95);
-}
+const scaleAt = (r) => Math.min(shared.uAmp.value * 25 / (25 + r) * (1 - smoothstep(11, WAVE.maxR, r)), 0.95);
+const clapDisp = (r, w) => waveU(r, { claps: w.claps, tones: [] }) * scaleAt(r);
+const toneDisp = (r, w) => waveU(r, { claps: [], tones: w.tones }) * TONE_SHARE * scaleAt(r);
 
 function pickAt(clientX, clientY, only = null) {   // only: check just these particle indices
   const rect = renderer.domElement.getBoundingClientRect();
@@ -1123,9 +1192,18 @@ function pickAt(clientX, clientY, only = null) {   // only: check just these par
     if (E[i] < 0.3) continue;                           // too faint to see
     let x = P[3 * i], y = P[3 * i + 1], z = P[3 * i + 2];
     if (anyWave) {
-      const dx = x - SRC.x, dy = y - SRC.y, dz = z - SRC.z;
-      const r = Math.max(Math.sqrt(dx * dx + dy * dy + dz * dz), 1e-4), u = dispAt(r, waves) / r;
-      x += dx * u; y += dy * u; z += dz * u;
+      let ox = 0, oy = 0, oz = 0;
+      if (waves.claps.length) {
+        const dx = x - SRC.x, dy = y - SRC.y, dz = z - SRC.z;
+        const r = Math.max(Math.sqrt(dx * dx + dy * dy + dz * dz), 1e-4), u = clapDisp(r, waves) / r;
+        ox += dx * u; oy += dy * u; oz += dz * u;
+      }
+      if (waves.tones.length) for (const S of SPK) {
+        const dx = x - S.x, dy = y - S.y, dz = z - S.z;
+        const r = Math.max(Math.sqrt(dx * dx + dy * dy + dz * dz), 1e-4), u = toneDisp(r, waves) / r;
+        ox += dx * u; oy += dy * u; oz += dz * u;
+      }
+      x += ox; y += oy; z += oz;
     }
     const sd = S[i];
     x += 0.012 * Math.sin(dr * 7.3 + sd * 61); y += 0.012 * Math.sin(dr * 6.1 + sd * 23); z += 0.012 * Math.sin(dr * 8.9 + sd * 97);
@@ -1263,11 +1341,11 @@ renderer.setAnimationLoop(() => {
   shared.uToneEnd.value = toneEnd.slice();
   shared.uToneLam.value = toneLam.slice();
   updateBubbles();
-  if (speaker.visible) {
+  if (djSet.visible) {
     // The cone moves exactly as far as the air touching it, at the same moment: as it pushes out, the air in
     // front is pushed out with it (compression); as it pulls back, the air follows it back in (rarefaction).
-    const push = dispAt(0.001, { claps: [], tones: liveWaves().tones });
-    for (const c of speakerCones) c.cone.position.z = c.z0 + push;   // floats out in front of the cabinet at the peak
+    const push = toneDisp(0.001, liveWaves());
+    for (const c of speakerCones) c.cone.position.z = c.z0 + push / c.S;   // floats out in front of the cabinet at the peak
   }
 
   controls.update();
