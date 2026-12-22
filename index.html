@@ -13,6 +13,7 @@
     --accent: #ffb547;
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1220; color: var(--text);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
   #app { position: fixed; inset: 0; }
@@ -25,7 +26,8 @@
     box-shadow: 0 10px 40px rgba(0,0,0,0.35);
   }
 
-  .head { display: flex; align-items: center; justify-content: space-between; margin: 0 0 10px; }
+  .head { display: flex; align-items: center; justify-content: space-between; margin: 0 0 10px; cursor: grab; touch-action: none; user-select: none; }
+  #panel.dragging .head { cursor: grabbing; }
   h1 { font-size: 18px; margin: 0; letter-spacing: 0.2px; }
   #collapseBtn {
     width: 28px; height: 28px; border: none; border-radius: 7px; background: #1a2436; color: var(--muted);
@@ -73,8 +75,10 @@
   .seg button { background: transparent; color: var(--muted); border: none; padding: 7px 2px; font-size: 12px; border-radius: 7px; cursor: pointer; }
   .seg button.on { background: #33466a; color: #fff; }
   .seg.disabled { opacity: 0.4; pointer-events: none; }
-  .seg.two { grid-template-columns: 1fr 1fr; margin-bottom: 10px; }
-  .seg.two button { font-size: 13px; }
+  .seg.src { margin-bottom: 10px; }
+  .seg.two { grid-template-columns: 1fr 1fr; }
+  .seg button:disabled { opacity: 0.35; cursor: default; }
+  .note { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
   .toggle.off { opacity: 0.35; pointer-events: none; }
   #clapBtn.playing { background: linear-gradient(180deg, #8fd0ff, #3d9cf0); box-shadow: 0 4px 0 #1f5f9e, 0 8px 20px rgba(61,156,240,0.25); }
 
@@ -103,9 +107,10 @@
     <h1>Sound from a clap</h1>
     <button id="collapseBtn" title="Hide controls" aria-expanded="true">▲</button>
   </div>
-  <div class="seg two" id="sourceSeg">
+  <div class="seg src" id="sourceSeg">
     <button data-src="person" class="on">👏 Person</button>
     <button data-src="speaker">🔊 Speaker</button>
+    <button data-src="doppler">🚒 Doppler</button>
   </div>
   <div class="btnRow">
     <button id="clapBtn">👏 Clap</button>
@@ -132,16 +137,32 @@
   <div id="panelBody">
 
   <div class="section">
-    <label class="toggle">Real speed of sound <input type="checkbox" id="tReal"><span class="sw"></span></label>
+    <label class="toggle" id="realLbl">Real speed of sound <input type="checkbox" id="tReal"><span class="sw"></span></label>
     <label class="slider" id="speedRow"><div class="lbl"><span>Wave speed</span><span id="speedVal"></span></div>
       <input type="range" id="speed" min="0" max="1" step="0.05" value="0.6"></label>
-    <label class="slider"><div class="lbl"><span>Frequency</span><span id="freqVal"></span></div>
+    <label class="slider" id="freqRow"><div class="lbl"><span>Frequency</span><span id="freqVal"></span></div>
       <input type="range" id="freq" min="0" max="1" step="0.001"></label>
+    <label class="slider" id="truckRow" hidden><div class="lbl"><span id="truckLbl">Truck speed</span><span id="truckVal"></span></div>
+      <input type="range" id="truckSpd" min="0.05" max="0.75" step="0.01" value="0.5">
+      <div class="note" id="truckNote"></div></label>
     <label class="slider"><div class="lbl"><span>Amplitude</span><span id="loudVal"></span></div>
       <input type="range" id="loud" min="0.2" max="1" step="0.01" value="1"></label>
   </div>
 
-  <div class="section">
+  <div class="section" id="dopSection" hidden>
+    <div class="section-title">Passing by</div>
+    <div class="seg two" id="vehicleSeg">
+      <button data-veh="truck" class="on">🚒 Fire truck</button>
+      <button data-veh="jet">✈️ Fighter jet</button>
+    </div>
+    <div class="section-title" style="margin-top:10px">Listen as</div>
+    <div class="seg two" id="listenSeg">
+      <button data-who="0" class="on">🔴 Red</button>
+      <button data-who="1">🔵 Blue</button>
+    </div>
+  </div>
+
+  <div class="section" id="listenerSection">
     <div class="section-title">Listeners</div>
     <div class="listeners" id="listenerToggles"></div>
   </div>
@@ -188,6 +209,22 @@ const SRC = new THREE.Vector3(0, 1.24, 0.42); // where the hands meet
 const SPK_SCALE = 1.6;    // 1.6 times the size of the old single speaker: about 4.7 m tall
 const SPK = [new THREE.Vector3(0, 2.2, -1.9)];
 const TONE_SHARE = 1;     // share of the push from each speaker (1 = full strength with a single speaker)
+// Doppler: a fire truck drives along the street in front of the school with its siren on. The siren is a moving
+// source: each wave spreads out from wherever the truck was when that wave left it, so the waves bunch up in
+// front of the truck (shorter wavelength, higher pitch) and spread out behind it (longer, lower).
+const DOP = {
+  C: 8,            // on-screen speed of sound in this scene (m per sim-second at playback 1×)
+  lam: 3,          // wavelength the siren makes when it stands still
+  y: 1.5,          // height of the siren (on the truck's grille); the flat slice is cut here
+  z: 3.2,          // middle of the truck's lane (the road runs across the open ground in front of the school)
+  x0: -24, x1: 24, // the siren is on from here ... to here
+  sidewalkZ: -0.6, // the two people stand about where the clapper does, so the school is behind them
+  people: [{ name: 'Red', color: 0xe04848, x: -5 }, { name: 'Blue', color: 0x4a86e8, x: 5 }],
+  center: new THREE.Vector3(0, 1.0, 1.5),
+  fadeA: 30, fade0: 26, fade1: 34,   // how the waves weaken with distance (same idea as falloff())
+};
+DOP.f = DOP.C / DOP.lam;   // cycles per sim-second
+let source = 'person';     // 'person' (clap), 'speaker' (DJ) or 'doppler' (fire truck)
 
 // ---------------------------------------------------------------------------
 // Renderer / scene / camera
@@ -395,7 +432,8 @@ for (const L of LISTENERS) {
   lbl.className = 'toggle';
   const hex = '#' + L.color.toString(16).padStart(6, '0');
   lbl.innerHTML = `<span><i class="dot" style="background:${hex}"></i>${L.name}</span><input type="checkbox"><span class="sw"></span>`;   // listeners start hidden
-  lbl.querySelector('input').addEventListener('change', (e) => { copy.visible = e.target.checked; });
+  L.box = lbl.querySelector('input');
+  L.box.addEventListener('change', (e) => { copy.visible = e.target.checked; });
   document.getElementById('listenerToggles').appendChild(lbl);
 }
 
@@ -511,6 +549,154 @@ let djHead = null;
   djHead = dj.children[figure.children.indexOf(head)];
 }
 
+// ---------------------------------------------------------------------------
+// Doppler scene: a street in front of the school, two people on the sidewalk and a fire truck.
+// The truck is built facing +x (the way it drives); its siren sits on the front grille.
+// ---------------------------------------------------------------------------
+const dopSet = new THREE.Group();
+dopSet.visible = false;
+scene.add(dopSet);
+const dopPeople = [];        // { obj, head, eye }
+const TRUCK_NOSE = 4.85;     // siren is this far in front of the truck's middle
+const truck = new THREE.Group();
+const truckWheels = [], truckLights = [];
+{
+  const M = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0.05, ...o });
+  const put = (parent, geo, mat, x, y, z) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true;
+    parent.add(m);
+    return m;
+  };
+  const boxAt = (parent, mat, x0, x1, y0, y1, z0, z1) => put(parent, new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), mat, (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+
+  // --- road markings and the far sidewalk ---
+  const white = M(0xe8e8e2, { roughness: 0.8 }), yellow = M(0xf2c230, { roughness: 0.8 });
+  const line = (mat, z, w) => { const m = boxAt(dopSet, mat, -60, 60, 0.004, 0.012, z - w / 2, z + w / 2); m.castShadow = false; };
+  const pave = M(0x9d9b94, { roughness: 0.9 });
+  boxAt(dopSet, pave, -60, 60, 0, 0.13, -3.4, 1.05).castShadow = false;      // the people's sidewalk
+  line(white, 1.25, 0.15);                         // edge of the near lane
+  line(yellow, 4.95, 0.12); line(yellow, 5.2, 0.12);   // double yellow centre line
+  line(white, 8.9, 0.15);                          // edge of the far lane
+  boxAt(dopSet, pave, -60, 60, 0, 0.13, 9.1, 12.1).castShadow = false;        // far sidewalk
+
+  // --- fire truck ---
+  const red = M(0xc81e1e, { roughness: 0.35, metalness: 0.2 }), darkRed = M(0x8e1414, { roughness: 0.5 });
+  const chrome = M(0xdfe3e8, { roughness: 0.2, metalness: 0.9 }), grey = M(0x3a3f47, { roughness: 0.7 });
+  const glass = M(0x1c2a3c, { roughness: 0.1, metalness: 0.4 }), tyre = M(0x111317, { roughness: 0.9 });
+  const doorMat = M(0xb9bfc8, { roughness: 0.35, metalness: 0.6 }), stripe = M(0xf4f1e6, { roughness: 0.5 });
+  const L = 4.5, W = 1.25;
+  boxAt(truck, grey, -L + 0.1, L - 0.1, 0.5, 0.85, -W + 0.15, W - 0.15);          // chassis
+  boxAt(truck, red, 2.2, L, 0.85, 3.0, -W, W);                                     // cab
+  boxAt(truck, red, -L, 2.1, 0.85, 2.75, -W, W);                                   // body
+  boxAt(truck, glass, L - 0.02, L + 0.01, 1.95, 2.8, -W + 0.12, W - 0.12);         // windscreen
+  for (const z of [-W - 0.01, W - 0.01]) {
+    boxAt(truck, glass, 2.6, 4.2, 1.95, 2.75, z, z + 0.02);                       // side windows
+    boxAt(truck, stripe, -L, L, 1.42, 1.58, z - 0.005, z + 0.025);                // white stripe
+    for (const x of [-3.9, -2.3, -0.7, 0.9]) boxAt(truck, doorMat, x, x + 1.4, 1.75, 2.6, z - 0.01, z + 0.03);   // roll-up lockers
+  }
+  boxAt(truck, darkRed, L - 0.02, L + 0.02, 0.9, 1.85, -W + 0.2, W - 0.2);         // grille
+  boxAt(truck, chrome, L, L + 0.25, 0.5, 0.85, -W, W);                             // bumper
+  const horn = put(truck, new THREE.CylinderGeometry(0.16, 0.12, 0.3, 24), chrome, TRUCK_NOSE - 0.15, DOP.y, 0);   // the siren
+  horn.rotation.z = Math.PI / 2;
+  for (const z of [-0.85, 0.85]) {
+    const hl = boxAt(truck, M(0xfff6d8, { emissive: 0xfff6d8, emissiveIntensity: 1.2 }), L, L + 0.03, 1.05, 1.3, z - 0.18, z + 0.18);
+    hl.castShadow = false;
+  }
+  // ladder on the roof
+  for (const z of [-0.5, 0.5]) boxAt(truck, chrome, -L - 0.4, 2.4, 2.95, 3.05, z - 0.04, z + 0.04);
+  const rungs = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.025, 0.025, 1.0, 8), chrome, 17);
+  for (let i = 0; i < 17; i++) rungs.setMatrixAt(i, new THREE.Matrix4().makeRotationX(Math.PI / 2).setPosition(-L - 0.3 + i * 0.42, 3.0, 0));
+  rungs.castShadow = true;
+  truck.add(rungs);
+  for (const x of [-L + 0.3, 1.9]) boxAt(truck, grey, x - 0.08, x + 0.08, 2.75, 2.95, -0.55, 0.55);   // ladder supports
+  // light bar on the cab roof: flashes red and white
+  boxAt(truck, grey, 3.35, 3.75, 3.0, 3.06, -0.95, 0.95);
+  for (let i = 0; i < 6; i++) {
+    const isRed = i % 2 === 0;
+    const m = M(isRed ? 0xff2a2a : 0xffffff, { emissive: isRed ? 0xff2020 : 0xffffff, emissiveIntensity: 0.2 });
+    const z = -0.8 + i * 0.32;
+    boxAt(truck, m, 3.38, 3.72, 3.06, 3.24, z - 0.14, z + 0.14);
+    truckLights.push({ m, phase: i % 2 });
+  }
+  // wheels
+  const R = 0.55;
+  for (const x of [3.3, -1.9, -3.1]) for (const z of [-W + 0.15, W - 0.15]) {
+    const wheel = new THREE.Group();
+    wheel.position.set(x, R, z);
+    truck.add(wheel);
+    const t = put(wheel, new THREE.CylinderGeometry(R, R, 0.38, 28), tyre, 0, 0, 0);
+    t.rotation.x = Math.PI / 2;
+    const hub = put(wheel, new THREE.CylinderGeometry(0.24, 0.24, 0.4, 12), chrome, 0, 0, 0);
+    hub.rotation.x = Math.PI / 2;
+    put(wheel, new THREE.BoxGeometry(0.75, 0.08, 0.41), grey, 0, 0, 0);   // shows the wheel turning
+    truckWheels.push(wheel);
+  }
+  truck.position.set(DOP.x0 - TRUCK_NOSE, 0, DOP.z);
+  truck.visible = false;
+  dopSet.add(truck);
+
+  // --- two people on the sidewalk, facing the street ---
+  for (const P of DOP.people) {
+    const mat = new THREE.MeshStandardMaterial({ color: P.color, emissive: P.color, emissiveIntensity: FIGURE_GLOW, roughness: 0.45, metalness: 0.05 });
+    const copy = figure.clone(true);
+    copy.traverse((o) => { if (o.isMesh) o.material = mat; });
+    copy.position.set(P.x, 0.13, DOP.sidewalkZ);   // standing on the kerb-high sidewalk
+    dopSet.add(copy);
+    dopPeople.push({ obj: copy, head: copy.children[figure.children.indexOf(head)], eye: new THREE.Vector3(P.x, 1.83, DOP.sidewalkZ + 0.1), ear: new THREE.Vector3(P.x, 1.75, DOP.sidewalkZ) });
+  }
+}
+
+// --- fighter jet: a generic grey delta-wing jet, built facing +x. Its sound comes from the engine at the tail. ---
+const jet = new THREE.Group();
+const jetFlame = [];
+{
+  const M = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0.35, ...o });
+  const body = M(0xa9b3c0, { emissive: 0x3a414b, emissiveIntensity: 0.6 }), dark = M(0x3d434c), glassM = M(0x1a2a3e, { roughness: 0.05, metalness: 0.6 });
+  const add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; jet.add(m); return m; };
+  // fuselage along x: a long body, a pointed nose and the engine nozzle at the back
+  const fus = add(new THREE.CylinderGeometry(0.75, 0.85, 10, 24), body, 0, 0, 0); fus.rotation.z = Math.PI / 2;
+  const nose = add(new THREE.ConeGeometry(0.75, 4, 24), body, 7, 0, 0); nose.rotation.z = -Math.PI / 2;
+  const noz = add(new THREE.CylinderGeometry(0.8, 0.65, 1.0, 24, 1, true), dark, -5.5, 0, 0); noz.rotation.z = Math.PI / 2;
+  const canopy = add(new THREE.SphereGeometry(1, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), glassM, 3.6, 0.55, 0); canopy.scale.set(2.0, 0.65, 0.55);
+  // delta wings and tailplanes (flat shapes in the x-z plane)
+  const flat = (pts, y, thick, mat) => {
+    const s = new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, z)));
+    const m = add(new THREE.ExtrudeGeometry(s, { depth: thick, bevelEnabled: false }), mat, 0, y + thick / 2, 0);
+    m.rotation.x = Math.PI / 2;                       // shape's y → world z
+    return m;
+  };
+  flat([[2.5, 0.6], [-3.2, 5.2], [-4.4, 5.2], [-3.8, 0.6]], -0.1, 0.12, body);       // right wing
+  flat([[2.5, -0.6], [-3.8, -0.6], [-4.4, -5.2], [-3.2, -5.2]], -0.1, 0.12, body);   // left wing
+  flat([[-3.6, 0.6], [-5.6, 2.6], [-6.2, 2.6], [-6.0, 0.6]], 0, 0.1, body);           // tailplanes
+  flat([[-3.6, -0.6], [-6.0, -0.6], [-6.2, -2.6], [-5.6, -2.6]], 0, 0.1, body);
+  for (const z of [-0.5, 0.5]) {                                                      // twin tail fins, leaning outward
+    const s = new THREE.Shape([new THREE.Vector2(-3.4, 0), new THREE.Vector2(-5.1, 1.6), new THREE.Vector2(-5.9, 1.6), new THREE.Vector2(-5.9, 0)]);
+    const fin = add(new THREE.ExtrudeGeometry(s, { depth: 0.1, bevelEnabled: false }), body, 0, 0.45, z - 0.05);
+    fin.rotation.x = z > 0 ? 0.35 : -0.35;          // tilting this way moves the top of each fin away from the middle
+  }
+  // afterburner glow: flickers while the engine runs
+  const flameMat = new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.85, depthWrite: false });
+  const flame = add(new THREE.ConeGeometry(0.6, 2.4, 20, 1, true), flameMat, -7.1, 0, 0);
+  flame.rotation.z = Math.PI / 2;
+  flame.castShadow = false;
+  jetFlame.push(flame);
+  jet.visible = false;
+  dopSet.add(jet);
+}
+// What can pass by. path: where its sound starts and stops (x), its height (y) and line (z) above the street;
+// nose: how far the sound source is in front of the vehicle's middle (the jet's engine is behind it).
+const VEHICLES = {
+  truck: { obj: truck, nose: TRUCK_NOSE, y: 1.5, z: 3.2, x0: -24, x1: 24, speed: 0.5, max: 0.75,
+           btn: '🚒 Send fire truck', label: 'Truck speed', note: 'A real fire truck goes about 5% of the speed of sound.' },
+  jet:   { obj: jet, nose: -6.2, y: 1.8, z: 6.6,   // eye level, over the far lane so its wingtips clear the sidewalk
+           x0: -30, x1: 30, speed: 0.7, max: 0.95,
+           btn: '✈️ Send fighter jet', label: 'Jet speed', note: 'Fighter jets often fly at 70–90% of the speed of sound. Faster than sound, the waves pile up into a sonic boom.' },
+};
+let vehicle = 'truck';
+const veh = () => VEHICLES[vehicle];
+Object.assign(DOP, { y: veh().y, z: veh().z, x0: veh().x0, x1: veh().x1 });
+
 // clap animation
 const ease = {
   inOut: (k) => k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2,
@@ -599,6 +785,27 @@ function endToneSegment() {             // finish the current cycle, then stop; 
   return toneEnd[i];
 }
 
+// Doppler run: the truck drives from x0 to x1 at speed v with the siren on, then on out of sight.
+// Times are measured on the wave clock from the start of the run. The siren stops after a whole cycle.
+let dopRun = null;   // { t0, v (m per sim-second), end (siren-off time, or -1 while it is on) }
+const truckFrac = () => +$('truckSpd').value;                 // truck speed as a share of the speed of sound
+// Largest amplitude: the squeezed waves in front of the truck are the shortest, so they set the limit
+// (the same for every speed up to half the speed of sound, then smaller so the air never passes itself).
+const dopAmp = () => 0.95 * PEAK_K * DOP.lam * (1 - Math.max(dopRun ? dopRun.v / DOP.C : truckFrac(), 0.5));
+const dopFall = (r) => DOP.fadeA / (DOP.fadeA + r) * (1 - smoothstep(DOP.fade0, DOP.fade1, r));
+// When did the sound now arriving at (x, y, z) leave the siren? The sound travels at C from a source moving
+// at v along x, so |p - s(τ)| = C (T - τ): a quadratic in τ. The earlier root is the one that has had time to arrive.
+function dopTau(x, y, z) {
+  if (!dopRun) return null;
+  const T = waveTime - dopRun.t0, C = DOP.C, v = dopRun.v, C2 = C * C;
+  const Dx = x - DOP.x0, Dy = y - DOP.y, Dz = z - DOP.z;
+  const A = C2 - v * v, B = C2 * T - v * Dx, Q = C2 * T * T - (Dx * Dx + Dy * Dy + Dz * Dz);
+  const tau = (B - Math.sqrt(Math.max(B * B - A * Q, 0))) / A;
+  if (tau < 0 || (dopRun.end >= 0 && tau > dopRun.end)) return null;
+  const dx = Dx - v * tau, r = Math.max(Math.hypot(dx, Dy, Dz), 1e-4);
+  return { tau, dx, dy: Dy, dz: Dz, r };
+}
+
 // ---------------------------------------------------------------------------
 // Air particles (GPU-displaced along the radial direction)
 // ---------------------------------------------------------------------------
@@ -622,6 +829,10 @@ const shared = {
   uWedgeHalf: { value: THREE.MathUtils.degToRad(45) }, // fade wedge half-angle (90° wedge)
   uApex: { value: new THREE.Vector3(0, 0, 0) },   // point of the wedge = centre of the figure (on the ground)
   uCamDir: { value: new THREE.Vector3(0, 0, 1) }, // horizontal direction from the hands to the camera
+  uDopT: { value: -1 },                          // Doppler: wave-clock time since the truck set off (-1 = no truck)
+  uDopEnd: { value: -1 },                        // when the siren stopped (-1 = still on)
+  uDopV: { value: 0 },                           // vehicle speed
+  uDopS0: { value: new THREE.Vector3(DOP.x0, DOP.y, DOP.z) },
 };
 
 const particleVS = /* glsl */`
@@ -636,6 +847,7 @@ const particleVS = /* glsl */`
   varying float vFade;
   varying float vBright;
   uniform vec3 uCamDir;
+  uniform float uDopT, uDopEnd, uDopV;
   attribute float seed;
   attribute float edge;     // 1 inside the view's boundary, fading to 0 beyond it
   varying float vEdge;
@@ -679,6 +891,24 @@ const particleVS = /* glsl */`
     }
     return u * ${TONE_SHARE.toFixed(3)} * uAmp * falloff(r);
   }
+  // Doppler: the siren on the moving truck. tau = when the sound now at p left the siren (see dopTau() in JS).
+  // n = direction that sound has been travelling (from where the truck was then).
+  uniform vec3 uDopS0;   // where the sound source was when it switched on
+  float dopFall(float r) { return ${DOP.fadeA.toFixed(1)} / (${DOP.fadeA.toFixed(1)} + r) * (1.0 - smoothstep(${DOP.fade0.toFixed(1)}, ${DOP.fade1.toFixed(1)}, r)); }
+  float dopU(vec3 p, out vec3 n) {
+    n = vec3(0.0);
+    if (uDopT < 0.0) return 0.0;
+    const float C = ${DOP.C.toFixed(3)};
+    vec3 D = p - uDopS0;
+    float A = C * C - uDopV * uDopV, B = C * C * uDopT - uDopV * D.x, Q = C * C * uDopT * uDopT - dot(D, D);
+    float tau = (B - sqrt(max(B * B - A * Q, 0.0))) / A;
+    if (tau < 0.0 || (uDopEnd >= 0.0 && tau > uDopEnd)) return 0.0;
+    vec3 d = D - vec3(uDopV * tau, 0.0, 0.0);
+    float r = max(length(d), 1e-4);
+    n = d / r;
+    // the cycle's shape is the same at every wavelength (as a share of it), so only the phase matters
+    return cycleU(fract(${DOP.f.toFixed(6)} * tau), 1.0) / ${PEAK_K.toFixed(6)} * uAmp * dopFall(r);
+  }
   void main() {
     vec3 p = position;
     vEdge = edge;
@@ -703,6 +933,12 @@ const particleVS = /* glsl */`
       float rs = max(length(ds), 1e-4), us = toneDisp(rs);
       off += ds / rs * us;
       if (glow) squeeze += (us - toneDisp(rs + 0.03)) / 0.03;
+    }
+    if (uDopT >= 0.0) {
+      vec3 n, n2;
+      float ud = dopU(p, n);
+      off += n * ud;
+      if (glow && ud != 0.0) squeeze += (ud - dopU(p + n * 0.03, n2)) / 0.03;
     }
     vBright = glow ? 1.0 + 0.5 * clamp(squeeze / 0.5, 0.0, 1.0) : 1.0;
     p += off;
@@ -759,12 +995,32 @@ function edgeFade(mode, x, y, z) {
   else out = Math.hypot(Math.max(Math.hypot(x, z) - b.R, 0), Math.max(y - b.top, 0));
   return 1 - smooth01(out / FADE_W);
 }
+// Doppler scene: the air fills the street and both sidewalks (never inside the building)
+const DOPB = { halfW: 22, zBack: -6, zFront: 12, top: 8 };
+function dopEdge(mode, x, y, z) {
+  const ox = Math.max(Math.abs(x) - DOPB.halfW, 0), oz = Math.max(z - DOPB.zFront, DOPB.zBack - z, 0), oy = mode === 'horizontal' ? 0 : Math.max(y - DOPB.top, 0);
+  return 1 - smooth01(Math.hypot(ox, oy, oz) / FADE_W);
+}
 function buildAir(mode) {
   const pos = [];
   const rnd = Math.random;
   const k2 = 1 / Math.sqrt(MAX_DENSITY), k3 = 1 / Math.cbrt(MAX_DENSITY);  // spacing scale for 2D / 3D
   const b = BOUNDS[mode];
-  if (mode === 'vertical') {          // thin slab through the figure, facing the default camera
+  const dop = source === 'doppler';
+  const X = DOPB.halfW + FADE_W, Z0 = Math.max(DOPB.zBack - FADE_W, -27.7), Z1 = DOPB.zFront + FADE_W, H = DOPB.top + FADE_W;
+  if (dop && mode === 'vertical') {          // upright slice along the street, through the siren
+    const sp = 0.07 * k2;
+    for (let x = -X; x < X; x += sp) for (let y = 0; y < H; y += sp) pos.push(x + rnd() * sp, y + rnd() * sp, DOP.z + (rnd() - 0.5) * 0.08);
+  } else if (dop && mode === 'horizontal') { // flat slice at siren height
+    const sp = 0.075 * k2;
+    for (let x = -X; x < X; x += sp) for (let z = Z0; z < Z1; z += sp) pos.push(x + rnd() * sp, DOP.y + (rnd() - 0.5) * 0.06, Math.max(z + rnd() * sp, Z0));
+  } else if (dop) {                          // the whole street's air
+    const sp = 0.26 * k3;
+    for (let x = -X; x < X; x += sp) for (let z = Z0; z < Z1; z += sp) for (let y = 0; y < H; y += sp) {
+      const px = x + rnd() * sp, py = y + rnd() * sp, pz = Math.max(z + rnd() * sp, Z0);
+      if (dopEdge(mode, px, py, pz) > 0.004) pos.push(px, py, pz);
+    }
+  } else if (mode === 'vertical') {          // thin slab through the figure, facing the default camera
     const sp = 0.07 * k2, W = b.halfW + FADE_W, H = b.top + FADE_W;
     for (let x = -W; x < W; x += sp) for (let y = 0; y < H; y += sp)
       pos.push(x + rnd() * sp, y + rnd() * sp, (rnd() - 0.5) * 0.08);
@@ -791,7 +1047,8 @@ function buildAir(mode) {
   for (let i = 0; i < seeds.length; i++) seeds[i] = Math.random();
   g.setAttribute('seed', new THREE.BufferAttribute(seeds, 1));
   const edge = new Float32Array(pos.length / 3);
-  for (let i = 0; i < edge.length; i++) edge[i] = edgeFade(mode, pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]);
+  const fadeAt = dop ? dopEdge : edgeFade;
+  for (let i = 0; i < edge.length; i++) edge[i] = fadeAt(mode, pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]);
   g.setAttribute('edge', new THREE.BufferAttribute(edge, 1));
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 100);
   return g;
@@ -880,6 +1137,16 @@ const smoothstep = (a, b, x) => { const t = Math.min(Math.max((x - a) / (b - a),
 // radius of the middle of every compression band in the air right now
 function compressionRadii() {
   const c = WAVE.c, t = waveTime, out = [];
+  if (source === 'doppler') {              // each compression left the siren at its own spot: newest first
+    if (!dopRun) return out;
+    const T = t - dopRun.t0, last = dopRun.end >= 0 ? Math.min(dopRun.end, T) : T;
+    for (let k = Math.floor(DOP.f * last - WFRAC / 2); k >= 0 && out.length < MAX_BUBBLES; k--) {
+      const tau = (k + WFRAC / 2) / DOP.f, r = DOP.C * (T - tau);   // middle of the band
+      if (r > DOP.fade1) break;
+      out.push({ c: new THREE.Vector3(DOP.x0 + dopRun.v * tau, DOP.y, DOP.z), r });
+    }
+    return out;
+  }
   for (let i = 0; i < MAX_CLAPS; i++) {
     if (clapTimes[i] < 0) continue;
     out.push({ c: SRC, r: c * (t - clapTimes[i]) - WFRAC * clapLams[i] / 2 });   // (back-dated start: at the hands at the moment of contact)
@@ -903,7 +1170,7 @@ function updateBubbles() {
     const m = bubbleMeshes[i], ring = ringMeshes[i], r = i < radii.length ? radii[i].r : -1, C = i < radii.length ? radii[i].c : SRC;
     m.visible = ring.visible = false;
     if (r <= 0.02) continue;
-    const fade = 25 / (25 + r) * (1 - smoothstep(11, WAVE.maxR, r)) * smoothstep(0.02, 0.3, r);
+    const fade = (source === 'doppler' ? dopFall(r) : 25 / (25 + r) * (1 - smoothstep(11, WAVE.maxR, r))) * smoothstep(0.02, 0.3, r);
     if (fade <= 0.003) continue;
     const op = fade * (0.45 + 0.55 * vol);
     if (mode === 'volume') {                 // Full 3D: the whole bubble
@@ -913,13 +1180,14 @@ function updateBubbles() {
       m.material.uniforms.uOpacity.value = op;
     } else {                                 // slices: where the bubble crosses the slice plane
       let rr = r;
-      if (mode === 'vertical') {             // upright slice at z = 0, facing the starting camera
-        rr = Math.sqrt(Math.max(r * r - C.z * C.z, 0));
-        ring.position.set(C.x, C.y, 0);
+      const sz = source === 'doppler' ? DOP.z : 0, sy = source === 'doppler' ? DOP.y : SRC.y;
+      if (mode === 'vertical') {             // upright slice at z = 0 (facing the starting camera), or along the street
+        rr = Math.sqrt(Math.max(r * r - (C.z - sz) * (C.z - sz), 0));
+        ring.position.set(C.x, C.y, sz);
         ring.rotation.set(0, 0, 0);
-      } else {                               // flat slice at hand height
-        rr = Math.sqrt(Math.max(r * r - (C.y - SRC.y) * (C.y - SRC.y), 0));
-        ring.position.set(C.x, SRC.y, C.z);
+      } else {                               // flat slice at hand (or siren) height
+        rr = Math.sqrt(Math.max(r * r - (C.y - sy) * (C.y - sy), 0));
+        ring.position.set(C.x, sy, C.z);
         ring.rotation.set(-Math.PI / 2, 0, 0);
       }
       if (rr < 0.02) continue;
@@ -942,23 +1210,33 @@ const ui = {
   freq: $('freq'), freqVal: $('freqVal'),
 };
 let mode = 'volume';
-// Source: the clapping person or the speaker. The big button claps, or switches the speaker's tone on and off.
-let source = 'person';
+// Source: the clapping person, the speaker or the Doppler street (declared at the top).
+// The big button claps, switches the speaker's tone on and off, or sends the fire truck.
 const clapBtn = $('clapBtn');
 function syncSourceUI() {
-  const spk = source === 'speaker';
-  figure.visible = !spk;
+  const spk = source === 'speaker', dop = source === 'doppler';
+  figure.visible = source === 'person';
   djSet.visible = spk;
+  dopSet.visible = dop;
+  grid.visible = !dop;
   if (djHead) djHead.visible = !(spk && firstPerson);   // first person sees through the DJ's eyes
+  dopPeople.forEach((P, i) => { P.head.visible = !(dop && firstPerson && i === listenWho); });
   for (const L of LISTENERS) {                          // listeners stand around the clapper, or on the dance floor
     const [x, z] = spk ? DJ_SPOTS[L.name] : [L.x, L.z];
     L.obj.position.set(x, 0, z);
     L.obj.rotation.y = Math.atan2(-x, -(z - (spk ? DJ_Z : 0)));   // face the clapper / the DJ
+    L.obj.visible = !dop && L.box.checked;
   }
-  clapBtn.textContent = spk ? (toneOn ? '⏹ Stop tone' : '🔊 Play tone') : '👏 Clap';
+  clapBtn.textContent = dop ? (dopRun ? veh().btn.slice(0, 2) + ' Send it again' : veh().btn) : spk ? (toneOn ? '⏹ Stop tone' : '🔊 Play tone') : '👏 Clap';
   clapBtn.classList.toggle('playing', spk && toneOn);
   $('repeatLbl').classList.toggle('off', spk);
-  document.querySelector('#panel h1').textContent = spk ? 'Sound from a speaker' : 'Sound from a clap';
+  $('realLbl').classList.toggle('off', dop);
+  $('freqRow').hidden = dop;
+  $('truckRow').hidden = !dop;
+  $('dopSection').hidden = !dop;
+  $('listenerSection').hidden = dop;
+  syncReal();
+  document.querySelector('#panel h1').textContent = dop ? 'The Doppler effect' : spk ? 'Sound from a speaker' : 'Sound from a clap';
 }
 function setTone(on) {
   if (on === toneOn) return;
@@ -970,17 +1248,156 @@ function setTone(on) {
 }
 function mainAction() {
   if (source === 'speaker') setTone(!toneOn);
+  else if (source === 'doppler') startDopRun();
   else startClap();
 }
 clapBtn.addEventListener('click', mainAction);
+
+// Doppler: send the truck (pressing again starts it over from the left)
+let listenWho = 0;   // which person on the sidewalk we hear (and see through in first person)
+function startDopRun() {
+  dopRun = { t0: waveTime, v: truckFrac() * DOP.C, end: -1 };
+  veh().obj.visible = true;
+  syncSliders();
+  syncSourceUI();
+}
+function stopDopRun() {
+  dopRun = null;
+  for (const k in VEHICLES) VEHICLES[k].obj.visible = false;
+  syncSiren(null);
+}
+function updateDoppler() {
+  if (!dopRun) { shared.uDopT.value = -1; return; }
+  const T = waveTime - dopRun.t0, sx = DOP.x0 + dopRun.v * T;          // where the siren is now
+  if (dopRun.end < 0 && sx >= DOP.x1) dopRun.end = Math.ceil(DOP.f * T - 1e-6) / DOP.f;   // past the school: siren off after this cycle
+  const V = veh(), obj = V.obj;
+  obj.position.set(sx - V.nose, vehicle === 'jet' ? V.y : 0, V.z);
+  obj.visible = obj.position.x < 70;
+  for (const w of truckWheels) w.rotation.z = -(sx - DOP.x0) / 0.55;  // rolling, not sliding
+  const flash = Math.floor(simTime * 6) % 2;
+  for (const L of truckLights) L.m.emissiveIntensity = dopRun.end < 0 && L.phase === flash ? 2.5 : 0.2;
+  for (const f of jetFlame) { f.visible = dopRun.end < 0; f.scale.set(1, 0.85 + 0.3 * Math.random(), 1); }
+  shared.uDopT.value = T; shared.uDopEnd.value = dopRun.end; shared.uDopV.value = dopRun.v;
+  syncSiren(dopTau(dopPeople[listenWho].ear.x, dopPeople[listenWho].ear.y, dopPeople[listenWho].ear.z), T);
+  // done once the truck is gone and the last wave has faded away; Loop sends it again
+  if (dopRun.end >= 0 && !obj.visible && DOP.C * (T - dopRun.end) > DOP.fade1) {
+    stopDopRun();
+    if (tRepeat.checked) startDopRun();
+    else syncSourceUI();
+  }
+}
+// The siren as the chosen person hears it: the pitch it had when that sound left the truck (it wails up and
+// down), times the Doppler shift C / (C - v cos θ), where θ is the angle between the truck's motion and the
+// line to the listener at that moment. Louder when the truck was close. Silent until the first wave arrives.
+let siren = null;
+const SIREN_BASE = 700, SIREN_SWING = 250, SIREN_PERIOD = 3;   // Hz, Hz, sim-seconds per wail
+function syncSiren(w, T) {
+  if (!siren && !w) return;
+  if (!siren) {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const gain = ctx.createGain(); gain.gain.value = 0; gain.connect(ctx.destination);
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2600; lp.connect(gain);
+    const osc = ctx.createOscillator(); osc.type = 'sawtooth'; osc.frequency.value = SIREN_BASE; osc.connect(lp); osc.start();
+    // jet engine: a roar (looping noise, played faster or slower with the Doppler shift) plus a turbine whine
+    const jetGain = ctx.createGain(); jetGain.gain.value = 0; jetGain.connect(ctx.destination);
+    const buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    const noise = ctx.createBufferSource(); noise.buffer = buf; noise.loop = true;
+    const roar = ctx.createBiquadFilter(); roar.type = 'bandpass'; roar.frequency.value = JET_ROAR; roar.Q.value = 0.6;
+    noise.connect(roar); roar.connect(jetGain); noise.start();
+    const whineGain = ctx.createGain(); whineGain.gain.value = 0.12; whineGain.connect(jetGain);
+    const whine = ctx.createOscillator(); whine.type = 'triangle'; whine.frequency.value = JET_WHINE; whine.connect(whineGain); whine.start();
+    siren = { ctx, gain, osc, jetGain, noise, roar, whine };
+  }
+  if (siren.ctx.state === 'suspended') siren.ctx.resume();
+  const t = siren.ctx.currentTime;
+  const isJet = vehicle === 'jet';
+  if (!w || paused || source !== 'doppler') {
+    siren.gain.gain.setTargetAtTime(0, t, 0.03); siren.jetGain.gain.setTargetAtTime(0, t, 0.03);
+    return;
+  }
+  const shift = DOP.C / (DOP.C - dopRun.v * w.dx / w.r);
+  const a = +ui.loud.value, near = Math.min(1, (isJet ? 8 : 5) / w.r) * dopFall(w.r) / dopFall(0);
+  if (isJet) {
+    dopHeard = { f0: JET_WHINE, shift, f: JET_WHINE * shift };
+    siren.noise.playbackRate.setTargetAtTime(shift, t, 0.02);
+    siren.roar.frequency.setTargetAtTime(JET_ROAR * shift, t, 0.02);
+    siren.whine.frequency.setTargetAtTime(Math.min(JET_WHINE * shift, 6000), t, 0.02);
+    siren.jetGain.gain.setTargetAtTime(0.5 * a * a * near, t, 0.03);
+    siren.gain.gain.setTargetAtTime(0, t, 0.03);
+  } else {
+    const f0 = SIREN_BASE + SIREN_SWING * Math.sin(2 * Math.PI * w.tau / SIREN_PERIOD);
+    dopHeard = { f0, shift, f: f0 * shift };
+    siren.osc.frequency.setTargetAtTime(Math.min(f0 * shift, 4000), t, 0.02);
+    siren.gain.gain.setTargetAtTime(0.16 * a * a * near, t, 0.03);
+    siren.jetGain.gain.setTargetAtTime(0, t, 0.03);
+  }
+}
+const JET_ROAR = 380, JET_WHINE = 520;   // Hz: centre of the engine roar, pitch of the turbine whine
+let dopHeard = null;   // last pitch heard (for checking)
+
+// Each scene keeps its own camera: going to the street and back puts you where you were.
+const camStore = {};
+const camNow = () => ({ pos: camera.position.clone(), target: controls.target.clone(), maxD: controls.maxDistance });
+function camSet(c) { camera.position.copy(c.pos); controls.target.copy(c.target); controls.maxDistance = c.maxD; controls.update(); }
+camStore.doppler = { pos: new THREE.Vector3(0, 3.8, 24), target: DOP.center.clone(), maxD: 45 };   // like the other scenes: low, facing the school
+
 $('sourceSeg').addEventListener('click', (e) => {
   const btn = e.target.closest('button');
   if (!btn || btn.dataset.src === source) return;
+  const prev = source, fp = firstPerson, street = (prev === 'doppler') !== (btn.dataset.src === 'doppler');
+  if (fp) setFirstPerson(false);
+  if (street) camStore[prev === 'doppler' ? 'doppler' : 'stage'] = camNow();
   source = btn.dataset.src;
   for (const b of $('sourceSeg').children) b.classList.toggle('on', b === btn);
-  if (source === 'person') setTone(false);
-  else { tRepeat.checked = false; anim = null; queued = false; pose = clonePose(POSES.rest); applyPose(); }
-  if (firstPerson) { setFirstPerson(false); setFirstPerson(true); }   // jump to the new performer's eyes
+  if (source !== 'speaker') setTone(false);
+  if (source !== 'person') { tRepeat.checked = false; anim = null; queued = false; pose = clonePose(POSES.rest); applyPose(); }
+  if (street) {
+    stopDopRun();
+    clapTimes.fill(-1); toneStart.fill(-1); toneEnd.fill(-1);   // waves from the other scene vanish
+    camSet(camStore[source === 'doppler' ? 'doppler' : 'stage']);
+    shared.uApex.value.set(source === 'doppler' ? DOP.center.x : 0, 0, source === 'doppler' ? DOP.center.z : 0);
+    sun.position.set(4, 8, 6).add(source === 'doppler' ? DOP.center : new THREE.Vector3());
+    sun.target.position.copy(source === 'doppler' ? DOP.center : new THREE.Vector3());
+    sun.target.updateMatrixWorld();
+    const sh = source === 'doppler' ? 26 : 11;          // the street is wider: cast shadows over all of it
+    Object.assign(sun.shadow.camera, { left: -sh, right: sh, top: sh, bottom: -sh });
+    sun.shadow.camera.updateProjectionMatrix();
+    rebuildAir();
+  }
+  if (fp) setFirstPerson(true);   // jump to the new performer's (or listener's) eyes
+  syncSliders();
+  syncSourceUI();
+});
+// Choose what passes by: its sound source moves to the new height, so the air is rebuilt to slice through it
+function setVehicle(k) {
+  speeds[vehicle] = +$('truckSpd').value;       // each vehicle remembers its own speed setting
+  vehicle = k;
+  for (const b of $('vehicleSeg').children) b.classList.toggle('on', b.dataset.veh === k);
+  stopDopRun();
+  const V = veh();
+  Object.assign(DOP, { y: V.y, z: V.z, x0: V.x0, x1: V.x1 });
+  shared.uDopS0.value.set(DOP.x0, DOP.y, DOP.z);
+  $('truckSpd').max = V.max;
+  $('truckSpd').value = speeds[k];
+  $('truckLbl').textContent = V.label;
+  $('truckNote').textContent = V.note;
+  rebuildAir();
+  syncSliders();
+  syncSourceUI();
+}
+const speeds = { truck: VEHICLES.truck.speed, jet: VEHICLES.jet.speed };
+$('truckNote').textContent = VEHICLES.truck.note;
+$('vehicleSeg').addEventListener('click', (e) => {
+  const btn = e.target.closest('button');
+  if (btn && btn.dataset.veh !== vehicle) setVehicle(btn.dataset.veh);
+});
+$('listenSeg').addEventListener('click', (e) => {
+  const btn = e.target.closest('button');
+  if (!btn) return;
+  listenWho = +btn.dataset.who;
+  for (const b of $('listenSeg').children) b.classList.toggle('on', b === btn);
+  if (firstPerson) { setFirstPerson(false); setFirstPerson(true); }
   syncSourceUI();
 });
 
@@ -1025,7 +1442,7 @@ function setFirstPerson(on) {
       minD: controls.minDistance, maxD: controls.maxDistance, minP: controls.minPolarAngle, maxP: controls.maxPolarAngle,
     };
     // start looking where the figure faces (toward its hands), slightly downward
-    const eye = source === 'speaker' ? DJ_EYE : EYE;
+    const eye = source === 'speaker' ? DJ_EYE : source === 'doppler' ? dopPeople[listenWho].eye : EYE;
     controls.target.copy(eye).add(new THREE.Vector3(0, -0.0025, 0.0097));
     camera.position.copy(eye);
     controls.minDistance = controls.maxDistance = 0.01;   // orbit a tiny circle = turn your head
@@ -1036,6 +1453,7 @@ function setFirstPerson(on) {
     camera.fov = 70; camera.near = 0.02;
     head.visible = false;
     if (djHead) djHead.visible = false;
+    if (source === 'doppler') dopPeople[listenWho].head.visible = false;
   } else {
     camera.position.copy(saved.pos); controls.target.copy(saved.target);
     controls.minDistance = saved.minD; controls.maxDistance = saved.maxD;
@@ -1045,6 +1463,7 @@ function setFirstPerson(on) {
     camera.fov = saved.fov; camera.near = saved.near;
     head.visible = true;
     if (djHead) djHead.visible = true;
+    for (const P of dopPeople) P.head.visible = true;
   }
   camera.updateProjectionMatrix();
   shared.uNear.value = on ? 1 : 0;
@@ -1067,14 +1486,18 @@ pauseBtn.addEventListener('click', () => {
   paused = !paused;
   pauseBtn.textContent = paused ? '▶ Play' : '⏸ Pause';
   pauseBtn.classList.toggle('on', paused);
-  syncAudio();                                   // pausing silences the speaker too
+  syncAudio();                                   // pausing silences the speaker (and the siren) too
 });
 // Keep clapping: one clap per pulse length, so each clap's wave is fully out of the hands before the next
 const repeatGap = () => (lamOf(freq) + 0.6) / WAVE.c;   // sim-seconds between claps
 const tRepeat = $('tRepeat');
-tRepeat.addEventListener('change', () => { if (tRepeat.checked && !anim) startClap(); });
+tRepeat.addEventListener('change', () => {
+  if (!tRepeat.checked) return;
+  if (source === 'doppler') { if (!dopRun) startDopRun(); }
+  else if (!anim) startClap();
+});
 function autoClap() {
-  if (!tRepeat.checked || source !== 'person') return;
+  if (!tRepeat.checked || source !== 'person') return;   // (in Doppler, Loop sends the truck again: see updateDoppler)
   const idle = !anim || anim.i >= 3;            // not already on the way to a clap
   const due = lastClap < 0 || simTime - lastClap >= repeatGap() - 0.45;  // ≈0.45 s from start to contact
   if (idle && due) startClap();
@@ -1196,6 +1619,11 @@ function pickAt(clientX, clientY, only = null) {   // only: check just these par
     const i = only ? only[k] : k;
     if (E[i] < 0.3) continue;                           // too faint to see
     let x = P[3 * i], y = P[3 * i + 1], z = P[3 * i + 2];
+    const dw = dopRun ? dopTau(x, y, z) : null;
+    if (dw) {                                           // the moving siren (same as dopU() in the shader)
+      const u = cycleU((DOP.f * dw.tau) % 1, 1) / PEAK_K * shared.uAmp.value * dopFall(dw.r) / dw.r;
+      x += dw.dx * u; y += dw.dy * u; z += dw.dz * u;
+    }
     if (anyWave) {
       let ox = 0, oy = 0, oz = 0;
       if (waves.claps.length) {
@@ -1267,10 +1695,13 @@ function syncSliders() {
   freq = Math.round(FREQ_MIN * Math.pow(FREQ_MAX / FREQ_MIN, +ui.freq.value));   // log scale: equal steps = equal musical intervals
   ui.freqVal.textContent = `${freq} Hz · wavelength ${lamOf(freq).toFixed(2)} m`;
   syncAudio();
-  shared.uAmp.value = AMP_MAX * +ui.loud.value;   // metres the air moves back and forth (same at every frequency)
+  // metres the air moves back and forth (same at every frequency)
+  shared.uAmp.value = (source === 'doppler' ? dopAmp() : AMP_MAX) * +ui.loud.value;
+  $('truckVal').textContent = `${Math.round(truckFrac() * 100)}% of the speed of sound`;
 }
+$('truckSpd').addEventListener('input', syncSliders);   // takes effect the next time the truck is sent
 ui.speed.addEventListener('input', syncSliders);
-function syncReal() { ui.speedRow.classList.toggle('off', ui.real.checked); }
+function syncReal() { ui.speedRow.classList.toggle('off', ui.real.checked && source !== 'doppler'); }
 ui.real.addEventListener('change', syncReal);
 syncReal();
 ui.loud.addEventListener('input', syncSliders);
@@ -1288,16 +1719,20 @@ ui.seg.addEventListener('click', (e) => {
   if (!btn || btn.dataset.mode === mode) return;
   mode = btn.dataset.mode;
   for (const b of ui.seg.children) b.classList.toggle('on', b === btn);
-  air.geometry.dispose();
-  air.geometry = buildAir(mode);
-  clearPicks();                      // a new view has different particles
-  applyDensity();
+  rebuildAir();
   shared.uWedge.value = mode === 'volume' && !firstPerson ? 1 : 0;
   airMat.uniforms.uSize.value = MODES[mode].size;
   airMat.uniforms.uAlpha.value = MODES[mode].alpha;
   syncToggles();
 });
 
+
+function rebuildAir() {
+  air.geometry.dispose();
+  air.geometry = buildAir(mode);
+  clearPicks();                      // a new view has different particles
+  applyDensity();
+}
 
 // Keep the whole control panel on screen without scrolling: shrink it if the window is too short
 function fitPanel() {
@@ -1308,6 +1743,34 @@ function fitPanel() {
   if (k < 1) panel.style.transform = `scale(${k})`;
 }
 new ResizeObserver(fitPanel).observe($('panel'));
+
+// Move the panel: drag it by its title bar. It always stays fully on screen.
+{
+  const panel = $('panel'), headBar = panel.querySelector('.head');
+  const keepOnScreen = () => {
+    const r = panel.getBoundingClientRect();
+    panel.style.left = Math.min(Math.max(r.left, 0), Math.max(window.innerWidth - r.width, 0)) + 'px';
+    panel.style.top = Math.min(Math.max(r.top, 0), Math.max(window.innerHeight - r.height, 0)) + 'px';
+  };
+  let grab = null;
+  headBar.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || e.target.closest('button')) return;   // the collapse button still just collapses
+    const r = panel.getBoundingClientRect();
+    grab = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+    headBar.setPointerCapture(e.pointerId);
+    panel.classList.add('dragging');
+  });
+  headBar.addEventListener('pointermove', (e) => {
+    if (!grab) return;
+    panel.style.left = e.clientX - grab.dx + 'px';
+    panel.style.top = e.clientY - grab.dy + 'px';
+    keepOnScreen();
+  });
+  const drop = () => { grab = null; panel.classList.remove('dragging'); };
+  headBar.addEventListener('pointerup', drop);
+  headBar.addEventListener('pointercancel', drop);
+  window.addEventListener('resize', keepOnScreen);
+}
 
 function onResize() {
   const W = window.innerWidth, H = window.innerHeight;
@@ -1328,7 +1791,7 @@ renderer.setAnimationLoop(() => {
   const realDt = paused ? (clock.getDelta(), 0) : Math.min(clock.getDelta(), 0.05);   // pause freezes everything
   // Real speed of sound: the figure moves in real time and the wave travels at 343 m/s
   // (about 170× faster than the slowed-down wave), so it crosses the air in a few hundredths of a second.
-  const real = ui.real.checked;
+  const real = ui.real.checked && source !== 'doppler';   // (the street scene always runs slowed down)
   const dt = real ? realDt : realDt * +ui.speed.value;
   simTime += dt;
   waveTime += real ? realDt * REAL_C / WAVE.c : dt;
@@ -1345,6 +1808,7 @@ renderer.setAnimationLoop(() => {
   shared.uToneStart.value = toneStart.slice();
   shared.uToneEnd.value = toneEnd.slice();
   shared.uToneLam.value = toneLam.slice();
+  updateDoppler();
   updateBubbles();
   if (djSet.visible) {
     // The cone moves exactly as far as the air touching it, at the same moment: as it pushes out, the air in
